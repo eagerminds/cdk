@@ -1,56 +1,66 @@
 # @eager-minds/cdk
 
-Piezas para montar la infraestructura de una aplicación en AWS sin tener que conocer cada servicio
-de AWS: una web con su dominio, un API, tablas, colas, inicio de sesión, correo, alarmas… Cada pieza
-viene ya segura (cifrado, permisos mínimos, copias de seguridad, alarmas), así que un proyecto solo
-dice qué necesita y la librería decide cómo hacerlo bien.
+English · [Español](README.es.md)
 
-Está hecha sobre [AWS CDK](https://aws.amazon.com/cdk/), la herramienta de AWS para describir la
-infraestructura con código en lugar de crearla a mano en la consola. Si alguna palabra no te suena,
-está en el [glosario](docs/conceptos.md).
+Constructs to build an application's infrastructure on AWS without having to know every AWS
+service: a website with its domain, an API, tables, queues, sign-in, mail, alarms… Each construct
+comes secure already (encryption, least privilege, backups, alarms), so a project only says what it
+needs and the library decides how to do it well.
 
-## Empezar un proyecto
+It is built on [AWS CDK](https://aws.amazon.com/cdk/), AWS's tool to describe infrastructure with
+code instead of creating it by hand in the console. If a word is new to you, it is in the
+[glossary](docs/glossary.md).
+
+## Start a project
 
 ```bash
-npx @eager-minds/cdk init mi-proyecto
+npx @eager-minds/cdk init my-project
 ```
 
-Crea un proyecto con una web y un API de ejemplo, con un entorno de pruebas y otro de producción,
-listo para desplegar. Su README explica, paso a paso, cómo desplegarlo y cambiarlo. Lo que necesitas
-antes está en la [guía para empezar](docs/empezar.md).
+It creates an infrastructure project with a test environment and a production one, ready to deploy:
+you point it to your website and your API in a single configuration file. Add `--example` to get a
+sample website, API and service to try it all, and `--lang es` for the output, the project's
+messages and its guide in Spanish. Its README explains, step by step, how to deploy and change it.
+What you need first is in the [getting started guide](docs/getting-started.md).
 
-## Qué piezas hay
+## Which constructs there are
 
-| Necesito… | Pieza |
+| I need… | Construct |
 |---|---|
-| Una web, también una SPA (React, Vue, Angular…), con HTTPS y mi dominio | `StaticSite`, `SiteBucket`, `CloudFrontCertificate` |
-| Un API cuyas rutas salen de su contrato OpenAPI | `HttpApi`, `ApiService` |
-| Una función que ejecuta código (Lambda) | `NodeFunction` |
-| Guardar datos | `Table` |
-| Hacer trabajo en segundo plano | `QueueConsumer` |
-| Que los servicios se avisen de lo que pasa (eventos) | `Outbox`, `EventSubscriptions`, `EventForwarding`, `AcceptEventsFrom` |
-| Que las personas inicien sesión (con contraseña, Google, Apple o llaves de acceso) | `LoginPool` |
-| Enviar correo desde mi dominio y gestionar las bajas | `MailIdentity`, `MailContactList`, `MailDnsRole` |
-| Ficheros que se borran solos, como las exportaciones | `TemporaryFilesBucket` |
-| Cambiar la configuración sin desplegar | `AppConfiguration` |
-| Firmar licencias o tokens | `SigningKey` |
-| Enterarme cuando algo falla | `AlarmNotifications`, `ServiceDashboard` |
-| Un registro de lo que se hace en la cuenta | `AccountTrail` |
-| Un entorno de prueba que se borre entero, sin dejar nada | `makeDisposable` |
+| A website, also a SPA (React, Vue, Angular…), with HTTPS and my domain | `StaticSite`, `SiteBucket`, `CloudFrontCertificate` |
+| An API whose routes come from its OpenAPI contract | `HttpApi`, `ApiService` |
+| A function that runs code (Lambda) | `NodeFunction` |
+| To store data | `Table` |
+| To do work in the background | `QueueConsumer` |
+| Services that tell each other what happens (events) | `Outbox`, `EventSubscriptions`, `EventForwarding`, `AcceptEventsFrom` |
+| People who sign in (with a password, Google, Apple or passkeys) | `LoginPool` |
+| To send mail from my domain and handle unsubscribes | `MailIdentity`, `MailContactList`, `MailDnsRole` |
+| Files that delete themselves, like exports | `TemporaryFilesBucket` |
+| To change configuration without deploying | `AppConfiguration` |
+| To sign licenses or tokens | `SigningKey` |
+| To find out when something fails | `AlarmNotifications`, `ServiceDashboard` |
+| A record of what is done in the account | `AccountTrail` |
+| A test environment that is deleted entirely, leaving nothing | `makeDisposable` |
 
-## Documentación
+## Messages in English and Spanish
 
-- [Guía para empezar](docs/empezar.md): de cero a una web y un API en AWS.
-- [Glosario](docs/conceptos.md): las palabras de AWS y de CDK, sin tecnicismos.
-- [Referencia de las piezas](docs/piezas.md): qué hace cada una, sus opciones y ejemplos.
-- [Desarrollo de la librería](docs/desarrollo.md): pruebas, la plantilla de proyecto, CI y
-  publicación.
+The library's errors, warnings, alarm descriptions and dashboard titles are in English. For Spanish,
+set the `@eager-minds/cdk:language` context to `es` (in `cdk.json`, or with
+`cdk synth -c @eager-minds/cdk:language=es`), or the `EAGERMINDS_CDK_LANG=es` environment variable.
+The `init` command takes `--lang es` (also `-lang es`, `-lang=es` or `-es`).
 
-## Requisitos
+## Documentation
 
-- Node.js 26. El paquete es ESM, con tipos de TypeScript.
-- `aws-cdk-lib` 2 (2.278 o posterior) y `constructs` 10, que la plantilla ya instala.
+- [Getting started](docs/getting-started.md): from zero to a website and an API on AWS.
+- [Glossary](docs/glossary.md): the AWS and CDK words, without jargon.
+- [Constructs reference](docs/constructs.md): what each one does, its options and examples.
+- [Developing the library](docs/development.md): tests, the project template, CI and publishing.
 
-## Licencia
+## Requirements
 
-[Apache 2.0](LICENSE). Para informar de una vulnerabilidad, ver [SECURITY.md](SECURITY.md).
+- Node.js 26. The package is ESM, with TypeScript types.
+- `aws-cdk-lib` 2 (2.278 or later) and `constructs` 10, which the template already installs.
+
+## License
+
+[Apache 2.0](LICENSE). To report a vulnerability, see [SECURITY.md](SECURITY.md).

@@ -1,23 +1,27 @@
 # Guía para empezar
 
+[English](getting-started.md) · Español
+
 Esta guía lleva de cero a una web y un API funcionando en AWS, con un entorno de pruebas y otro de
 producción. No hace falta saber de AWS: los pasos dicen qué hacer y por qué. Las palabras nuevas
-están en el [glosario](conceptos.md).
+están en el [glosario](glossary.es.md).
 
 ## Qué vas a tener
 
 ```text
-            tu ordenador                                AWS (una cuenta por entorno)
+          tu ordenador                                AWS (una cuenta por entorno)
 ┌─────────────────────────────┐   npm run deploy   ┌─────────────────────────────────────┐
 │ config/environments.ts      │ ─────────────────► │ web: CloudFront + S3 (tu dominio)   │
-│ web/   api/   services/     │                    │ API: API Gateway + Lambda           │
-│ infra/ (qué se crea)        │                    │ alarmas por correo                  │
+│   web: tu web compilada     │                    │ API: API Gateway + Lambda           │
+│   api: contrato + servicios │                    │ alarmas por correo                  │
+│ infra/ (qué se crea)        │                    │                                     │
 └─────────────────────────────┘                    └─────────────────────────────────────┘
 ```
 
-Todo está en ficheros: la configuración de cada entorno, la web, el código del API y lo que se crea
-en AWS. Un comando lo crea o lo actualiza, así que dos entornos son siempre iguales y un cambio se
-revisa como cualquier otro código.
+Todo está en ficheros: la configuración de cada entorno y lo que se crea en AWS. La web y los
+servicios viven en sus propios repositorios; el proyecto apunta a lo que publican. Un comando lo
+crea o lo actualiza todo, así que dos entornos son siempre iguales y un cambio se revisa como
+cualquier otro código.
 
 ## 1. Lo que necesitas (una sola vez)
 
@@ -32,10 +36,15 @@ ni tokens.
 ## 2. Crea el proyecto
 
 ```bash
-npx @eager-minds/cdk init mi-proyecto
+npx @eager-minds/cdk init mi-proyecto --example --lang es
 ```
 
 El nombre va en minúsculas, con números y guiones: es el prefijo de todo lo que se crea en AWS.
+`--example` añade una web, un API y un servicio de ejemplo, para desplegar algo que funciona antes
+de conectar los tuyos; sin él, el proyecto solo despliega las alarmas hasta que configures la web y
+el API. `--lang es` (también `-lang es`, `-lang=es` o `-es`) pone en español la salida, los mensajes
+del proyecto y su guía.
+
 El proyecto es un repositorio normal: súbelo a GitHub como cualquier otro.
 
 ## 3. Configura y despliega
@@ -51,10 +60,13 @@ Sigue el README del proyecto. En resumen:
 
 ## 4. Y después
 
-- **Tu web.** Cambia la carpeta `web/` o apunta a la carpeta que compila tu framework.
+- **Tu web.** Apunta `web.directory` a la carpeta con tu web compilada, tal como la publica su
+  repositorio (un paquete o una carpeta junto al proyecto).
+- **Tu API.** Apunta `api.contract` a tu contrato OpenAPI y enumera los servicios que atienden sus
+  operaciones, cada uno con sus tags y su código.
 - **Tu dominio.** Rellena `domain` en el entorno; los certificados y las direcciones se crean solos.
 - **Más piezas.** Tablas, colas, inicio de sesión, correo…: se añaden en `infra/environment.ts`, con
-  los ejemplos de la [referencia de las piezas](piezas.md).
+  los ejemplos de la [referencia de las piezas](constructs.es.md).
 - **Producción.** `npm run diff:prod` para ver qué va a cambiar y `npm run deploy:prod` para
   aplicarlo.
 - **Revisión de cada cambio.** El proyecto trae la CI de
@@ -75,4 +87,8 @@ import { HttpApi, SiteBucket, StaticSite } from '@eager-minds/cdk';
 
 Una idea guía el reparto en stacks: lo que guarda datos (tablas, buckets, el grupo de usuarios) va
 en un stack que se conserva, y lo demás en stacks que se pueden volver a crear y que apuntan al
-primero, nunca al revés. La [referencia](piezas.md#ejemplo-de-reparto-en-stacks) tiene un ejemplo.
+primero, nunca al revés. La [referencia](constructs.es.md#ejemplo-de-reparto-en-stacks) tiene un
+ejemplo.
+
+Los mensajes de la librería salen en inglés; para verlos en español, añade
+`"@eager-minds/cdk:language": "es"` al `context` de `cdk.json` o define `EAGERMINDS_CDK_LANG=es`.

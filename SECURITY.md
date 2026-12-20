@@ -1,30 +1,32 @@
-# Seguridad
+# Security
 
-Los proyectos que usan `@eager-minds/cdk` despliegan con ella sus permisos, sus claves y sus datos,
-así que un fallo de seguridad aquí les afecta a todos. Gracias por avisar.
+English · [Español](SECURITY.es.md)
 
-## Versiones con soporte
+The projects that use `@eager-minds/cdk` deploy their permissions, their keys and their data with
+it, so a security flaw here affects all of them. Thank you for reporting.
 
-Solo la última versión publicada recibe correcciones de seguridad. Mientras la librería esté en
-`0.x`, actualiza a la última `0.y.z`.
+## Supported versions
 
-## Cómo informar de una vulnerabilidad
+Only the latest published version gets security fixes. While the library is at `0.x`, update to the
+latest `0.y.z`.
 
-**No abras un issue público ni una pull request.** Usa el aviso privado de GitHub:
+## How to report a vulnerability
+
+**Do not open a public issue or pull request.** Use GitHub's private report:
 [**Security → Report a vulnerability**](https://github.com/eagerminds/cdk/security/advisories/new).
 
-Incluye, si puedes:
+Include, if you can:
 
-- qué constructo afecta y en qué versión;
-- la plantilla o el código con el que se reproduce, y su impacto (por ejemplo, un permiso más amplio
-  de lo que dice su documentación, o un recurso que queda público);
-- una propuesta de corrección, si la tienes.
+- which construct it affects and in which version;
+- the template or the code that reproduces it, and its impact (for example, a permission broader
+  than its documentation says, or a resource left public);
+- a proposed fix, if you have one.
 
-Confirmaremos la recepción en un plazo de 5 días laborables y te mantendremos informado hasta la
-corrección, que se publicará como versión con su aviso de seguridad (GitHub Security Advisory).
+We will confirm receipt within 5 working days and keep you informed until the fix, which will be
+published as a version with its security advisory (GitHub Security Advisory).
 
-## Fuera de alcance
+## Out of scope
 
-- Vulnerabilidades de `aws-cdk-lib`, `constructs` o `esbuild`: infórmalas a su proyecto.
-- Lo que cada proyecto relaja explícitamente (por ejemplo, `deletionProtection: false` o una CSP
-  propia), y los permisos que concede con sus propios `grant*`.
+- Vulnerabilities in `aws-cdk-lib`, `constructs` or `esbuild`: report them to their project.
+- What each project explicitly relaxes (for example, `deletionProtection: false` or its own CSP),
+  and the permissions it grants with its own `grant*` calls.

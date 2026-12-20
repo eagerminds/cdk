@@ -1,5 +1,7 @@
 # Glosario
 
+[English](glossary.md) · Español
+
 Las palabras que aparecen al trabajar con `@eager-minds/cdk`, explicadas sin tecnicismos.
 
 ## Las ideas generales

@@ -62,7 +62,7 @@ describe('init', () => {
     expect(initProject({ directory })).toEqual({ directory, name: 'shop' });
 
     const files = filesOf(directory);
-    expect(files).toEqual(expect.arrayContaining(['.gitignore', '.tool-versions', 'package.json', 'cdk.json', 'config/environments.ts', 'infra/app.ts', 'README.md']));
+    expect(files).toEqual(expect.arrayContaining(['.gitignore', '.tool-versions', 'package.json', 'cdk.json', 'config/environments.ts', 'infra/app.ts', 'README.md', 'README.es.md']));
     expect(files.filter((file) => /^(web|api|services)\//.test(file) || file === '_gitignore')).toEqual([]);
     for (const file of files) expect(readFileSync(join(directory, file), 'utf8'), file).not.toMatch(/__[A-Z_]+__/);
 

@@ -1,7 +1,27 @@
 # Desarrollo de la librería
 
-Las piezas siguen los [principios de la referencia](piezas.md#principios). Además, nada de la
+[English](development.md) · Español
+
+Las piezas siguen los [principios de la referencia](constructs.es.md#principios). Además, nada de la
 librería depende de un proyecto concreto, tampoco los ejemplos ni la documentación.
+
+## Idioma
+
+El código, los comentarios, el JSDoc, los nombres de los tests, la ayuda y la salida de la CLI y los
+errores van en inglés. Lo que lee una persona puede estar también en español:
+
+- **Mensajes.** Cada módulo declara sus errores, avisos, descripciones de alarmas y títulos de
+  paneles con `catalog({ en, es })` ([src/i18n/language.ts](../src/i18n/language.ts)), que exige las
+  mismas claves y argumentos en los dos idiomas, y los elige con `messages(this)` (el scope del
+  constructo) o `messages(language)` en las funciones sin scope. Las descripciones de los recursos
+  (roles de IAM, reglas, máquinas de estados) van solo en inglés.
+  [test/i18n.test.ts](../test/i18n.test.ts) comprueba cómo se elige el idioma y una muestra de
+  mensajes en español.
+- **CLI.** `init` acepta `--lang es` (también `--lang=es`, `-lang es`, `-lang=es`, `-es`); su ayuda,
+  su salida y sus errores lo siguen, y con `es` escribe el contexto en el `cdk.json` del proyecto.
+- **Documentación.** Cada `.md` tiene su versión en inglés (`nombre.md`) y en español
+  (`nombre.es.md`), enlazadas entre sí en su primera línea. Al cambiar una, cambia la otra. El
+  CHANGELOG va solo en inglés.
 
 ## Pruebas
 
@@ -32,17 +52,22 @@ excepción justificada en la pieza que la causa.
 
 ## La plantilla de proyecto
 
-`npx @eager-minds/cdk init <carpeta>` copia [template/](../template) (va en el paquete), pone el
-nombre del proyecto y la versión de la librería en lugar de `__PROJECT_NAME__` y
-`__EAGERMINDS_CDK_VERSION__`, y activa en `cdk.json` los *feature flags* recomendados de la versión
-de `aws-cdk-lib` instalada. npm no publica `.gitignore`, así que la plantilla lo guarda
-como `_gitignore` e `init` le cambia el nombre. El código está en
-[src/cli](../src/cli).
+`npx @eager-minds/cdk init <carpeta>` copia [template/project](../template/project) (va en el
+paquete) y, con `--example`, [template/example](../template/example) encima. Pone el nombre del
+proyecto y la versión de la librería en lugar de `__PROJECT_NAME__` y `__EAGERMINDS_CDK_VERSION__`, y
+activa en `cdk.json` los *feature flags* recomendados de la versión de `aws-cdk-lib` instalada. npm
+no publica `.gitignore`, así que la plantilla lo guarda como `_gitignore` e `init` le cambia el
+nombre. El código está en [src/cli](../src/cli).
 
-La plantilla se prueba con la librería: [test/template.test.ts](../test/template.test.ts) genera un
-proyecto con `init` y sintetiza sus entornos, con y sin dominio propio, y la plantilla se comprueba
-con los tipos de la librería. Al cambiar una pieza que usa la plantilla, cambia también la plantilla
-y su README, que es la guía de quien la usa.
+El proyecto es solo infraestructura: `config/environments.ts` apunta a la web compilada, al contrato
+del API y al código de los servicios, que viven en sus propios repositorios. El ejemplo añade una
+web, un contrato y un servicio, y la configuración que apunta a ellos.
+
+La plantilla se prueba con la librería: [test/template.test.ts](../test/template.test.ts) genera
+proyectos con `init` (con y sin `--example`, en inglés y en español) y sintetiza sus entornos, con y
+sin dominio propio, y la plantilla se comprueba con los tipos de la librería. Al cambiar una pieza
+que usa la plantilla, cambia también la plantilla y su README en los dos idiomas (`README.md` y
+`README.es.md`), que es la guía de quien la usa.
 
 ## Integración continua y publicación
 

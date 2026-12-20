@@ -1,162 +1,194 @@
 # __PROJECT_NAME__
 
-La infraestructura en AWS de __PROJECT_NAME__, hecha con [@eager-minds/cdk](https://github.com/eagerminds/cdk).
+English · [Español](README.es.md)
 
-Este proyecto describe en ficheros lo que la aplicación necesita en AWS (una web, un API, las
-alarmas…) y lo crea o lo actualiza con un comando. Así, cada entorno es igual que los demás, los
-cambios se revisan como cualquier otro código y nada depende de lo que alguien hizo a mano en la
-consola de AWS.
+The AWS infrastructure of __PROJECT_NAME__, built with [@eager-minds/cdk](https://github.com/eagerminds/cdk).
 
-Para empezar trae una web y un API de ejemplo. Si alguna palabra no te suena, está explicada en el
-[glosario](https://github.com/eagerminds/cdk/blob/main/docs/conceptos.md).
+This project describes in files what the application needs in AWS (a website, an API, alarms…) and
+creates or updates it with one command. That way every environment is the same as the others,
+changes are reviewed like any other code and nothing depends on what someone did by hand in the AWS
+console.
 
-## Qué hay en el proyecto
+It is only infrastructure. The website and the services live in their own repositories: this
+project points to what they publish (the built website, the API contract, the services' code) and
+deploys it. Out of the box it deploys the alarms; you add the website and the API in
+`config/environments.ts`. If you created it with `init --example`, it brings a sample website, API
+and service, already configured, to try everything before connecting your own.
 
-| Carpeta o fichero | Qué es | ¿Lo cambio? |
+If a word is new to you, it is explained in the
+[glossary](https://github.com/eagerminds/cdk/blob/main/docs/glossary.md).
+
+## What is in the project
+
+| Folder or file | What it is | Do I change it? |
 |---|---|---|
-| `config/environments.ts` | La configuración: nombre, correos, cuentas de AWS y dominios | Sí, lo primero |
-| `web/` | La web | Sí: es la tuya |
-| `api/openapi.yaml` | El contrato del API: qué operaciones tiene | Al añadir operaciones |
-| `services/` | El código que atiende el API | Sí |
-| `infra/` | Qué se crea en AWS con todo lo anterior | Al añadir piezas (tablas, colas…) |
-| `test/` | Comprueba que todo se genera bien, sin desplegar | Rara vez |
+| `config/environments.ts` | The configuration: name, emails, AWS accounts, domains, website and API | Yes, first |
+| `infra/` | What is created in AWS from the configuration | When you add constructs (tables, queues…) |
+| `test/` | Checks that everything is generated well, without deploying | Rarely |
+| `web/`, `api/`, `services/` | Only with `--example`: a sample website, API contract and service | Replace them with yours |
 
-## Antes de empezar (una sola vez)
+## Before you start (only once)
 
-1. **Node.js 26.** Si usas [mise](https://mise.jdx.dev) o asdf, el fichero `.tool-versions` ya
-   dice la versión.
-2. **Acceso a la cuenta de AWS** desde tu ordenador, con la [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html).
-   Lo habitual es entrar con tu usuario de la organización: pide los datos a quien gestione las
-   cuentas y ejecuta `aws configure sso`. Para comprobar que funciona:
+1. **Node.js 26.** If you use [mise](https://mise.jdx.dev) or asdf, the `.tool-versions` file
+   already says the version.
+2. **Access to the AWS account** from your computer, with the [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html).
+   Usually you sign in with your organization user: ask whoever manages the accounts for the details
+   and run `aws configure sso`. To check that it works:
 
    ```bash
    aws sts get-caller-identity
    ```
 
-## Primeros pasos
+## First steps
 
-1. Instala las dependencias:
+1. Install the dependencies:
 
    ```bash
    npm install
    ```
 
-2. Abre `config/environments.ts` y cambia el correo de las alarmas y las cuentas de AWS de cada
-   entorno (12 cifras; la tuya sale en `aws sts get-caller-identity`). Para empezar vale la misma
-   cuenta en los dos entornos.
+2. Open `config/environments.ts` and change the alarm email and the AWS account of each environment
+   (12 digits; yours is in the output of `aws sts get-caller-identity`). To start, the same account
+   works for both environments.
 
-3. Comprueba que todo se genera bien. No se conecta a AWS ni crea nada:
+3. Check that everything is generated well. It does not connect to AWS or create anything:
 
    ```bash
    npm test
    ```
 
-4. Prepara la cuenta para CDK. Se hace una vez por cuenta y región, con tu cuenta en lugar de
-   `111111111111`:
+4. Prepare the account for CDK. It is done once per account and region, with your account instead
+   of `111111111111`:
 
    ```bash
    npx cdk bootstrap aws://111111111111/eu-west-1
    ```
 
-5. Despliega el entorno de pruebas. CDK enseña los permisos que va a crear y pide confirmación; la
-   primera vez tarda unos minutos, sobre todo por CloudFront:
+5. Deploy the test environment. CDK shows the permissions it is going to create and asks for
+   confirmation; with a website, the first time takes a few minutes, mostly because of CloudFront:
 
    ```bash
    npm run deploy:dev
    ```
 
-6. Al terminar, la salida muestra `WebUrl` y `ApiUrl`. Abre `WebUrl`: la web dice que funciona y
-   muestra la respuesta del API.
+6. When it finishes, the output shows `WebUrl` and `ApiUrl` if the project has a website and an API.
+   With `--example`, open `WebUrl`: the website says it works and shows the API's answer.
 
-7. Te llegará un correo de AWS (*AWS Notification - Subscription Confirmation*): confírmalo para
-   recibir las alarmas.
+7. You will get an email from AWS (*AWS Notification - Subscription Confirmation*): confirm it to
+   receive the alarms.
 
-## El día a día
+## Day to day
 
-| Quiero… | Hago… |
+| I want to… | I do… |
 |---|---|
-| Ver qué va a cambiar en AWS antes de desplegar | `npm run diff:dev` |
-| Cambiar la web | Edito `web/` y `npm run deploy:dev` |
-| Comprobar que todo está bien sin desplegar | `npm test` |
-| Pasar los cambios a producción | `npm run deploy:prod` |
+| See what is going to change in AWS before deploying | `npm run diff:dev` |
+| Check that everything is fine without deploying | `npm test` |
+| Deploy to the test environment | `npm run deploy:dev` |
+| Move the changes to production | `npm run diff:prod` and `npm run deploy:prod` |
 
-### Una web hecha con React, Vue, Angular…
+### Your website
 
-Compílala antes de desplegar y apunta `content.directory`, en `infra/environment.ts`, a la carpeta
-que genera (por ejemplo, `join(root, 'web/dist')`). Lo que vaya en `config` llega a la web en
-`/config.json`, distinto en cada entorno: así la misma compilación vale para todos.
+Point `web.directory`, in `config/environments.ts`, to the folder with the built website
+(`index.html`, scripts, styles), as its repository publishes it: a package (`node_modules/@acme/web/dist`)
+or a folder next to this project (`../web/dist`). Paths are relative to this project. It works with
+any framework (React, Vue, Angular…): build it before deploying.
 
-### Añadir una operación al API
+With an API, the website gets `/config.json` with `apiUrl`, different in each environment: so the
+same build works for all of them.
 
-1. Añádela al contrato, `api/openapi.yaml`, con el tag `Hello` (o con otro tag y otra función:
-   copia el bloque `new ApiService(…)` de `infra/environment.ts`).
-2. Atiéndela en `services/hello/handler.ts`: la ruta llega en `event.routeKey`, por ejemplo
-   `GET /hello`.
-3. `npm test` y `npm run deploy:dev`.
+### Your API
 
-### Añadir piezas: tablas, colas, inicio de sesión, correo…
+Fill in `api` in `config/environments.ts`:
 
-Cada pieza es un constructo de `@eager-minds/cdk`, ya seguro por defecto. Lo que guarda datos va en
-el stack `base` y lo demás en `app`. Por ejemplo, una tabla que usa el API:
+- `contract`: the OpenAPI 3 contract, in JSON or YAML. The routes come from it.
+- `services`: the Lambda functions that handle the operations, each one with the tags of its
+  operations. A service gives its source (`entry`, bundled with esbuild on deploy) or its built code
+  (`code`, a folder, with `handler`, by default `index.handler`).
 
 ```ts
-// En infra/environment.ts (añade Table al import de @eager-minds/cdk), después de crear siteBucket:
-const table = new Table(base, 'Orders');
-
-// Y donde se crea el servicio:
-const hello = new ApiService(stack, 'Hello', { …, environment: { TABLE_NAME: table.tableName } });
-table.grantReadWrite(hello);
+api: {
+  contract: 'node_modules/@acme/api-contract/openapi.json',
+  services: {
+    orders: { tags: ['Orders'], code: 'node_modules/@acme/orders-service/dist', handler: 'index.handler' },
+  },
+},
 ```
 
-Todas las piezas, con ejemplos, están en
-[la referencia de @eager-minds/cdk](https://github.com/eagerminds/cdk/blob/main/docs/piezas.md).
+With `--example`, to add an operation: add it to `api/openapi.yaml` with the `Hello` tag, handle it
+in `services/hello/handler.ts` (the route arrives in `event.routeKey`, for example `GET /hello`), and
+run `npm test` and `npm run deploy:dev`.
 
-### Tu dominio
+### Adding constructs: tables, queues, sign-in, mail…
 
-Necesitas una zona de Route 53 de tu dominio en la misma cuenta. Descomenta `domain` en el entorno
-de `config/environments.ts` con sus datos. CloudFront exige el certificado de la web en
-`us-east-1`, así que prepara también esa región (una vez):
+Each one is a construct of `@eager-minds/cdk`, secure by default. What stores data goes in the
+`base` stack and the rest in `app`. For example, a table the API services use:
+
+```ts
+// In infra/environment.ts (add Table to the @eager-minds/cdk import), after creating the base stack:
+const table = new Table(base, 'Orders');
+
+// And in the loop that creates the services:
+const handler = new ApiService(stack, constructId(service), { …, environment: { TABLE_NAME: table.tableName } });
+table.grantReadWrite(handler);
+```
+
+Every construct, with examples, is in the
+[@eager-minds/cdk reference](https://github.com/eagerminds/cdk/blob/main/docs/constructs.md).
+
+### Your domain
+
+You need a Route 53 hosted zone of your domain in the same account. Uncomment `domain` in the
+environment in `config/environments.ts` and fill in its details. CloudFront requires the website's
+certificate in `us-east-1`, so with a website prepare that region too (once):
 
 ```bash
 npx cdk bootstrap aws://222222222222/us-east-1
 ```
 
-Al desplegar se crean los certificados y las direcciones (`www.example.com` y `api.example.com` en
-el ejemplo).
+Deploying creates the certificates and the addresses (`www.example.com` and `api.example.com` in the
+example).
 
-### Otro entorno
+### Another environment
 
-Añádelo en `environments` (por ejemplo, `staging`) y despliégalo con
-`npx cdk deploy "staging/*"`. Si lo vas a usar a menudo, añade sus scripts en `package.json`, como
-los de `dev`.
+Add it to `environments` (for example, `staging`) and deploy it with
+`npx cdk deploy "staging/*"`. If you are going to use it often, add its scripts to `package.json`,
+like the `dev` ones.
 
-### Borrar un entorno
+### Deleting an environment
 
 ```bash
 npx cdk destroy "dev/*"
 ```
 
-Un entorno sin `protect` (como `dev`) es de prueba: se borra entero, también la web y los datos que
-guarde, sin dejar nada en la cuenta. Si tiene dominio, quedan dos grupos de logs pequeños de CDK (los
-de las funciones que comparten el certificado entre regiones): bórralos en CloudWatch si quieres.
+An environment without `protect` (like `dev`) is a test one: it is deleted entirely, the website and
+any data included, leaving nothing in the account. With a website and a domain, two small CDK log
+groups are left (those of the functions that share the certificate between regions): delete them in
+CloudWatch if you want.
 
-En uno con `protect: true` (como `prod`), lo que guarda datos (el bucket de la web y, si las añades,
-las tablas) se conserva para no perderlo por error, y su stack `base` no se deja borrar hasta que
-quites `protect`.
+In one with `protect: true` (like `prod`), what stores data (the website's bucket and, if you add
+them, the tables) is kept so it is not lost by mistake, and its `base` stack cannot be deleted until
+you remove `protect`.
 
-## Integración continua
+### Messages in Spanish
 
-`.github/workflows/ci-cd.yml` comprueba cada cambio con la CI de
-[eagerminds/ci-cd](https://github.com/eagerminds/ci-cd): los tests (`npm test`) y que CDK genera
-las plantillas (`npm run build`). Guarda `package-lock.json` en el repositorio: la CI lo necesita.
-De momento, los despliegues se hacen desde tu ordenador.
+The errors of the configuration and of `@eager-minds/cdk` are in English. For Spanish, add
+`"@eager-minds/cdk:language": "es"` to the `context` of `cdk.json` (`init --lang es` already does
+it), or set `EAGERMINDS_CDK_LANG=es`.
 
-## Si algo falla
+## Continuous integration
 
-| Mensaje | Qué pasa |
+`.github/workflows/ci-cd.yml` checks every change with the CI of
+[eagerminds/ci-cd](https://github.com/eagerminds/ci-cd): the tests (`npm test`) and that CDK
+generates the templates (`npm run build`). Keep `package-lock.json` in the repository: CI needs it.
+For now, deployments are done from your computer.
+
+## If something fails
+
+| Message | What is going on |
 |---|---|
-| `Hay que corregir config/environments.ts` | Debajo dice qué valor está mal y cómo tiene que ser |
-| `Unable to resolve AWS account` o `ExpiredToken` | No hay sesión de AWS: `aws sso login` |
-| `SSM parameter /cdk-bootstrap/… not found` o `the toolkit stack must be deployed` | Falta preparar la cuenta o la región: `npx cdk bootstrap` (paso 4) |
-| La web dice que no ha podido llamar al API | Recién desplegado, CloudFront tarda unos minutos; si sigue, comprueba `ApiUrl` en la salida del despliegue |
-| No llegan las alarmas | Confirma el correo de suscripción de AWS (paso 7) |
+| `Fix config/environments.ts` | Below, it says which value is wrong and how it must be |
+| `Unable to resolve AWS account` or `ExpiredToken` | There is no AWS session: `aws sso login` |
+| `SSM parameter /cdk-bootstrap/… not found` or `the toolkit stack must be deployed` | The account or the region is not prepared: `npx cdk bootstrap` (step 4) |
+| `the website directory … does not exist` | Build the website, or check `web.directory` |
+| The example website says it could not call the API | Right after deploying, CloudFront takes a few minutes; if it goes on, check `ApiUrl` in the deployment output |
+| The alarms do not arrive | Confirm the AWS subscription email (step 7) |
