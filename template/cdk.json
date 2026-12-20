@@ -1,0 +1,7 @@
+{
+  "app": "node infra/app.ts",
+  "watch": {
+    "include": ["api/**", "config/**", "infra/**", "services/**", "web/**"]
+  },
+  "context": {}
+}

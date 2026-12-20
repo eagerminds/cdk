@@ -1,0 +1,29 @@
+{
+  "format": "contractfirst/subscriptions/v1",
+  "version": "0.3.0",
+  "applications": {
+    "cobros": {
+      "sends": ["purchase.completed", "purchase.refunded"],
+      "receives": [{ "event": "account.deleted", "from": "cuentas" }]
+    },
+    "cuentas": {
+      "sends": ["account.deleted", "account.product-started"],
+      "receives": []
+    },
+    "permisos": {
+      "sends": ["entitlements.changed"],
+      "receives": [
+        { "event": "account.deleted", "from": "cuentas" },
+        { "event": "account.product-started", "from": "cuentas" },
+        { "event": "purchase.completed", "from": "cobros" }
+      ]
+    },
+    "productos": {
+      "sends": [],
+      "receives": [
+        { "event": "entitlements.changed", "from": "permisos" },
+        { "event": "purchase.completed", "from": "cobros" }
+      ]
+    }
+  }
+}

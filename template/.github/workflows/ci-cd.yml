@@ -1,0 +1,23 @@
+# Comprueba cada cambio con la CI corporativa (eagerminds/ci-cd): los tests y `cdk synth`.
+name: ci-cd
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pipeline:
+    permissions:
+      contents: read
+    uses: eagerminds/ci-cd/.github/workflows/project.yml@v1
+    with:
+      publish: false
+    secrets: inherit

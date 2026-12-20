@@ -1,0 +1,9 @@
+node_modules
+cdk.out
+.cdk.staging
+*.tsbuildinfo
+.DS_Store
+# Lo que genera la CI de ci-cd
+coverage
+test-results
+.cicd

@@ -1,0 +1,21 @@
+# El contrato del API: cada operación es una ruta. Las operaciones con el tag Hello las atiende la
+# función de services/hello (ver infra/environment.ts).
+openapi: 3.1.0
+info:
+  title: __PROJECT_NAME__
+  version: 0.1.0
+paths:
+  /hello:
+    get:
+      operationId: getHello
+      tags: [Hello]
+      summary: Un saludo, para comprobar que el API funciona
+      responses:
+        '200':
+          description: El saludo
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }

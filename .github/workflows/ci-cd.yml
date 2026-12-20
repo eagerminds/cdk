@@ -1,0 +1,34 @@
+# Pipeline de @eager-minds/cdk con el workflow reutilizable de eagerminds/ci-cd. La imagen sale del
+# .tool-versions (node:26). Publica en npmjs, público y con la procedencia firmada (--provenance), con
+# el secreto NPM_TOKEN: un token de npmjs que pueda publicar en la organización eager-minds.
+#
+#   pull request   cicd test (npm run test:ci: tipos, tests con y sin los feature flags recomendados,
+#                  JUnit y cobertura) y cicd package (el .tgz de la librería)
+#   main           publica la versión de desarrollo, X.Y.Z-dev.N con el dist-tag dev
+#   tag vX.Y.Z     publica la versión, que crea el workflow release
+#
+# npmjs solo admite --provenance desde un repositorio público.
+name: ci-cd
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pipeline:
+    permissions:
+      contents: read
+      id-token: write   # npm --provenance
+    uses: eagerminds/ci-cd/.github/workflows/project.yml@v1
+    with:
+      env: '{"CICD_PACKAGE_KIND": "library", "CICD_PUBLISH_NPM": "npmjs", "CICD_NPM_ACCESS": "public", "CICD_NPM_PROVENANCE": "true"}'
+    secrets: inherit

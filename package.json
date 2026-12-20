@@ -1,0 +1,79 @@
+{
+  "name": "@eager-minds/cdk",
+  "version": "0.1.0",
+  "description": "Constructos de AWS CDK seguros por defecto: servicios con su API desde el contrato OpenAPI, tablas, colas, bandeja de salida de eventos, suscripciones desde el contrato de eventos, AppConfig, claves de firma, correo, inicio de sesión, webs estáticas y alarmas.",
+  "keywords": [
+    "aws",
+    "aws-cdk",
+    "cdk",
+    "constructs",
+    "openapi",
+    "eventbridge",
+    "cognito"
+  ],
+  "homepage": "https://github.com/eagerminds/cdk#readme",
+  "bugs": {
+    "url": "https://github.com/eagerminds/cdk/issues"
+  },
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eagerminds/cdk.git"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "eagerminds-cdk": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "src",
+    "template",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "test": "vitest run",
+    "test:ci": "npm run typecheck && vitest run --coverage --reporter=default --reporter=junit --outputFile.junit=test-results/junit.xml",
+    "verify": "npm run typecheck && npm test && npm run build",
+    "prepack": "npm run build"
+  },
+  "peerDependencies": {
+    "aws-cdk-lib": "^2.278.0",
+    "constructs": "^10.5.0",
+    "esbuild": ">=0.25.0"
+  },
+  "peerDependenciesMeta": {
+    "esbuild": {
+      "optional": true
+    }
+  },
+  "dependencies": {
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@vitest/coverage-v8": "5.1.2",
+    "aws-cdk-lib": "2.279.0",
+    "cdk-nag": "3.1.0",
+    "constructs": "10.8.1",
+    "esbuild": "0.28.2",
+    "jsonata": "2.3.3",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}

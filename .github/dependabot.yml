@@ -1,0 +1,21 @@
+# Actualizaciones semanales de las dependencias de npm y de las actions de los workflows. Las de
+# desarrollo van en un grupo, para que aws-cdk-lib y constructs suban juntas. Los rangos peer de
+# package.json no los toca: se suben a mano cuando un constructo necesita una versión nueva.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      development:
+        dependency-type: development
+      production:
+        dependency-type: production
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

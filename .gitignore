@@ -1,0 +1,13 @@
+node_modules
+dist
+cdk.out
+.cdk.staging
+*.tsbuildinfo
+.idea
+.DS_Store
+# Lo que generan los tests y el toolkit de ci-cd (cicd test, cicd package)
+coverage
+test-results
+.cicd
+# Proyectos que generan los tests de la plantilla
+.cache

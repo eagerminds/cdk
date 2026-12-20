@@ -1,0 +1,35 @@
+openapi: 3.1.0
+info: { title: Ejemplo, version: 1.0.0 }
+servers:
+  - url: https://api.example.com/v1
+security:
+  - account: []
+tags:
+  - name: Permisos
+  - name: Cuentas
+paths:
+  /entitlements:
+    get:
+      operationId: getEntitlements
+      tags: [Permisos]
+      responses: { '200': { description: OK } }
+  /me/products/{productId}:
+    get:
+      operationId: getMyProduct
+      tags: [Permisos]
+      responses: { '200': { description: OK } }
+    delete:
+      operationId: releaseProduct
+      tags: [Permisos]
+      responses: { '204': { description: Sin contenido } }
+  /products:
+    get:
+      operationId: listProducts
+      tags: [Cuentas]
+      security: []
+      responses: { '200': { description: OK } }
+  /me:
+    get:
+      operationId: getMe
+      tags: [Cuentas]
+      responses: { '200': { description: OK } }

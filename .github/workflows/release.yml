@@ -1,0 +1,30 @@
+# Release de @eager-minds/cdk con el workflow reutilizable de eagerminds/ci-cd, lanzado a mano desde
+# main: fija la versión (la de package.json si aún no está publicada; si no, la siguiente según
+# `increment`), comprueba que CHANGELOG.md tiene su sección y crea el commit y el tag vX.Y.Z. El tag
+# lanza ci-cd.yml, que publica la versión.
+#
+# Empuja con la GitHub App de releases (secretos RELEASE_APP_ID y RELEASE_APP_PRIVATE_KEY de la
+# organización): un tag empujado con GITHUB_TOKEN no lanza workflows.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      increment:
+        description: Parte de la versión que sube
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    permissions:
+      contents: write
+    uses: eagerminds/ci-cd/.github/workflows/release.yml@v1
+    with:
+      increment: ${{ inputs.increment }}
+      args: --changelog
+    secrets: inherit
