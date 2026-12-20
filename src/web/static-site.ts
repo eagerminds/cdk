@@ -9,30 +9,58 @@ import * as route53 from 'aws-cdk-lib/aws-route53';
 import * as targets from 'aws-cdk-lib/aws-route53-targets';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
-import { Construct } from 'constructs';
+import { Construct, type IConstruct } from 'constructs';
+import { catalog, type Language } from '../i18n/language.js';
+
+const messages = catalog({
+  en: {
+    wildcardCors: (path: string) => `${path}: CORS with "*" is not allowed; list the origins one by one.`,
+    noPrefix: (path: string) => `${path}: give a prefix (for example, "ads/").`,
+    badSource: (source: string, directive: string) => `CSP: the source "${source}" of ${directive} cannot be empty or contain spaces, ";" or ",".`,
+    anySource: (source: string, directive: string) => `CSP: "${source}" in ${directive} allows any origin; list the origins one by one.`,
+    noCertificate: (path: string) => `${path}: the custom domain needs \`certificate\` (in us-east-1).`,
+    noDirectory: (path: string, directory: string) => `${path}: the website directory ${directory} does not exist; build it before synthesizing.`,
+    configFileName: (path: string, name: string) => `${path}: \`configFileName\` is a file name at the root: "${name}".`,
+    certificateStack: (path: string, region: string | undefined) =>
+      `${path}: the certificate must go in a us-east-1 stack (this one is in ${region ?? 'an unresolved region'}).`,
+    certificateRegion: (path: string, region: string) => `${path}: CloudFront requires the certificate in us-east-1, and this one is in ${region}.`,
+  },
+  es: {
+    wildcardCors: (path: string) => `${path}: CORS con "*" no se admite; da los orígenes uno a uno.`,
+    noPrefix: (path: string) => `${path}: indica un prefijo (por ejemplo, "ads/").`,
+    badSource: (source: string, directive: string) => `CSP: el origen "${source}" de ${directive} no puede estar vacío ni llevar espacios, ";" o ",".`,
+    anySource: (source: string, directive: string) => `CSP: "${source}" en ${directive} admite cualquier origen; da los orígenes uno a uno.`,
+    noCertificate: (path: string) => `${path}: el dominio propio necesita \`certificate\` (en us-east-1).`,
+    noDirectory: (path: string, directory: string) => `${path}: no existe el directorio de la web ${directory}; compílala antes de generar.`,
+    configFileName: (path: string, name: string) => `${path}: \`configFileName\` es un nombre de fichero en la raíz: "${name}".`,
+    certificateStack: (path: string, region: string | undefined) =>
+      `${path}: el certificado tiene que ir en un stack de us-east-1 (este es de ${region ?? 'una región sin fijar'}).`,
+    certificateRegion: (path: string, region: string) => `${path}: CloudFront exige el certificado en us-east-1, y este es de ${region}.`,
+  },
+});
 
 export interface SiteBucketProps {
   readonly bucketName?: string;
   /**
-   * CORS para subir directamente con enlaces firmados desde estos orígenes (por ejemplo, el
-   * backoffice). Por defecto, sin CORS.
+   * CORS to upload directly with signed URLs from these origins (for example, the back office).
+   * Default: no CORS.
    */
   readonly uploadOrigins?: readonly string[];
   /**
-   * Deja a CloudFront listar el bucket, para que un fichero que no existe dé `404` en lugar de `403`.
-   * Por defecto, no (en una SPA, la función ya sirve `index.html`).
+   * Lets CloudFront list the bucket, so a missing file gives `404` instead of `403`. Default: no (in a
+   * SPA, the function already serves `index.html`).
    */
   readonly allowCloudFrontList?: boolean;
-  /** Versiones de los objetos, con las antiguas borradas a los 30 días. Por defecto, activas. */
+  /** Object versions, with the old ones deleted after 30 days. Default: on. */
   readonly versioned?: boolean;
-  /** Por defecto, se conserva. */
+  /** Default: kept. */
   readonly removalPolicy?: RemovalPolicy;
 }
 
 /**
- * Bucket privado para una web o para ficheros: sin acceso público, cifrado, solo TLS. Va en el stack
- * con estado; deja leer a las distribuciones de CloudFront de la cuenta (Origin Access Control) sin
- * apuntar a ninguna, para que {@link StaticSite} pueda ir en un stack aparte.
+ * A private bucket for a website or for files: no public access, encrypted, TLS only. It goes in the
+ * stateful stack; it lets the account's CloudFront distributions read (Origin Access Control) without
+ * pointing to any, so {@link StaticSite} can go in a separate stack.
  */
 export class SiteBucket extends Construct {
   readonly bucket: s3.Bucket;
@@ -41,7 +69,7 @@ export class SiteBucket extends Construct {
     super(scope, id);
     const versioned = props.versioned ?? true;
     const uploadOrigins = props.uploadOrigins ?? [];
-    if (uploadOrigins.includes('*')) throw new Error(`${this.node.path}: CORS con "*" no se admite; da los orígenes uno a uno.`);
+    if (uploadOrigins.includes('*')) throw new Error(messages(this).wildcardCors(this.node.path));
 
     this.bucket = new s3.Bucket(this, 'Bucket', {
       bucketName: props.bucketName,
@@ -88,21 +116,20 @@ export class SiteBucket extends Construct {
   }
 
   /**
-   * El origen de las subidas con enlaces firmados (`https://<bucket>.s3.<región>.amazonaws.com`), para
-   * el `connect-src` de la CSP de la web que sube.
+   * The origin of uploads with signed URLs (`https://<bucket>.s3.<region>.amazonaws.com`), for the
+   * `connect-src` of the CSP of the website that uploads.
    */
   get uploadOrigin(): string {
     return `https://${this.bucket.bucketRegionalDomainName}`;
   }
 
   /**
-   * Permiso para subir y consultar en un prefijo (por ejemplo, `ads/`). Consultar incluye
-   * `s3:ListBucket` en ese prefijo: sin él, S3 responde `403` en lugar de `404` a un fichero que no
-   * existe.
+   * Permission to upload and look up in a prefix (for example, `ads/`). Looking up includes
+   * `s3:ListBucket` on that prefix: without it, S3 answers `403` instead of `404` for a missing file.
    */
   grantUpload(grantee: iam.IGrantable, prefix: string): void {
     const clean = prefix.replace(/^\/+/, '');
-    if (clean.length === 0) throw new Error(`${this.node.path}: indica un prefijo (por ejemplo, "ads/").`);
+    if (clean.length === 0) throw new Error(messages(this).noPrefix(this.node.path));
     const pattern = clean.endsWith('/') ? `${clean}*` : `${clean}/*`;
     grantee.grantPrincipal.addToPrincipalPolicy(
       new iam.PolicyStatement({ actions: ['s3:PutObject', 's3:GetObject'], resources: [this.bucket.arnForObjects(pattern)] }),
@@ -112,93 +139,95 @@ export class SiteBucket extends Construct {
     );
   }
 
-  /** Permiso para publicar la web: subir, borrar y listar todo el bucket (para el despliegue desde CI). */
+  /** Permission to publish the website: upload, delete and list the whole bucket (for deployment from CI). */
   grantDeploy(grantee: iam.IGrantable): iam.Grant {
     return this.bucket.grantReadWrite(grantee);
   }
 }
 
-/** Orígenes que la CSP admite en cada directiva, además del propio (`'self'`). */
+/** Origins the CSP allows in each directive, besides its own (`'self'`). */
 export interface ContentSecurityPolicyOrigins {
   /**
-   * Adonde llama la web: el API, el dominio del inicio de sesión, `https://cognito-idp.<región>.amazonaws.com`
-   * (las llamadas con el token de la persona), la subida a S3 ({@link SiteBucket.uploadOrigin})…
+   * Where the website calls: the API, the login domain, `https://cognito-idp.<region>.amazonaws.com`
+   * (calls with the person's token), uploads to S3 ({@link SiteBucket.uploadOrigin})…
    */
   readonly connectSrc?: readonly string[];
-  /** De donde carga imágenes, además de `data:`: por ejemplo, el dominio de las imágenes. */
+  /** Where it loads images from, besides `data:`: for example, the images domain. */
   readonly imgSrc?: readonly string[];
-  /** Scripts de terceros, por ejemplo Paddle.js. */
+  /** Third-party scripts, for example Paddle.js. */
   readonly scriptSrc?: readonly string[];
-  /** Ventanas incrustadas, por ejemplo la de pago de Paddle. Sin orígenes, solo las propias. */
+  /** Embedded frames, for example Paddle's checkout. Without origins, only its own. */
   readonly frameSrc?: readonly string[];
   readonly styleSrc?: readonly string[];
   readonly fontSrc?: readonly string[];
 }
 
-/** La web compilada que se sube al bucket al desplegar, con el `config.json` del entorno. */
+/** The built website that is uploaded to the bucket on deployment, with the environment's `config.json`. */
 export interface SiteContentOptions {
-  /** Directorio con la web compilada, por ejemplo `apps/account/dist`. */
+  /** Directory with the built website, for example `apps/account/dist`. */
   readonly directory: string;
   /**
-   * Valores del entorno, que se escriben en `configFileName` al desplegar y se sirven sin caché: así la
-   * misma compilación vale para todos los entornos. Admiten valores de otros stacks (la raíz del API,
-   * la aplicación de Cognito…).
+   * Environment values, written to `configFileName` on deployment and served without cache: so the
+   * same build works for every environment. They accept values from other stacks (the API root, the
+   * Cognito application…).
    */
   readonly config?: Readonly<Record<string, unknown>>;
-  /** Por defecto, `config.json`. */
+  /** Default: `config.json`. */
   readonly configFileName?: string;
   /**
-   * Ficheros con un hash en el nombre: se sirven con caché de un año (`immutable`) y los de versiones
-   * anteriores no se borran, para quien aún tiene abierta la anterior. Por defecto, `assets/*` (Vite).
-   * El resto (`index.html`, `favicon.ico`…) se revalida en cada visita.
+   * Files with a hash in their name: served with a one-year cache (`immutable`), and those of previous
+   * versions are not deleted, for whoever still has the previous one open. Default: `assets/*` (Vite).
+   * The rest (`index.html`, `favicon.ico`…) is revalidated on every visit.
    */
   readonly immutable?: readonly string[];
-  /** Borra del bucket los ficheros que ya no están en la compilación (salvo los de `immutable`). Por defecto, sí. */
+  /** Deletes from the bucket the files no longer in the build (except those of `immutable`). Default: yes. */
   readonly prune?: boolean;
-  /** Memoria de la Lambda que sube los ficheros, en MB. Por defecto, 512. */
+  /** Memory of the function that uploads the files, in MB. Default: 512. */
   readonly memoryLimit?: number;
 }
 
 export interface StaticSiteProps {
-  /** El bucket con los ficheros (de {@link SiteBucket}). */
+  /** The bucket with the files (from {@link SiteBucket}). */
   readonly bucket: s3.IBucket | SiteBucket;
   /**
-   * SPA: una función de CloudFront sirve `index.html` en cualquier ruta sin extensión. Con `false`,
-   * es una distribución de ficheros (por ejemplo, `media`). Por defecto, SPA.
+   * SPA: a CloudFront function serves `index.html` on any path without an extension. With `false`, it
+   * is a file distribution (for example, `media`). Default: SPA.
    */
   readonly spa?: boolean;
-  /** Dominio propio, por ejemplo `app.example.com`. */
+  /** Custom domain, for example `app.example.com`. */
   readonly domainName?: string;
-  /** Certificado en `us-east-1`, que es donde CloudFront lo exige ({@link CloudFrontCertificate}). */
+  /** Certificate in `us-east-1`, which is where CloudFront requires it ({@link CloudFrontCertificate}). */
   readonly certificate?: acm.ICertificate;
-  /** Zona en la que se crea el alias. */
+  /** Zone the alias is created in. */
   readonly hostedZone?: route53.IHostedZone;
-  /** Cabecera `X-Robots-Tag: noindex` para que los buscadores no la indexen. Por defecto, no. */
+  /** `X-Robots-Tag: noindex` header so search engines do not index it. Default: no. */
   readonly noIndex?: boolean;
   /**
-   * Content-Security-Policy: los orígenes que admite cada directiva, sumados a la de por defecto (solo
-   * recursos del mismo origen, {@link contentSecurityPolicy}), o el texto entero.
+   * Content-Security-Policy: the origins each directive allows, added to the default one (only
+   * same-origin resources, {@link contentSecurityPolicy}), or the whole text.
    */
   readonly contentSecurityPolicy?: ContentSecurityPolicyOrigins | string;
-  /** La web compilada, que se sube al desplegar con el `config.json` del entorno. Por defecto, nada: se sube aparte. */
+  /** The built website, uploaded on deployment with the environment's `config.json`. Default: none, it is uploaded separately. */
   readonly content?: SiteContentOptions;
-  /** Por defecto, `PRICE_CLASS_100` (Europa y Norteamérica). */
+  /** Default: `PRICE_CLASS_100` (Europe and North America). */
   readonly priceClass?: cloudfront.PriceClass;
   readonly comment?: string;
-  /** Bucket para los registros de acceso de CloudFront. Por defecto, sin registros. */
+  /** Bucket for CloudFront access logs. Default: no logs. */
   readonly logBucket?: s3.IBucket;
 }
 
-/** `CachingDisabled`, la política de caché de AWS que no guarda nada. */
+/** `CachingDisabled`, the AWS cache policy that stores nothing. */
 const CACHING_DISABLED = cloudfront.CachePolicy.CACHING_DISABLED;
 
 /**
- * La CSP de una web: solo recursos del mismo origen, más los orígenes de cada directiva. Las imágenes y
- * las fuentes admiten además `data:`, y los estilos, `'unsafe-inline'`. No deja incrustar la web en
- * otra (`frame-ancestors 'none'`) ni cargar plugins (`object-src 'none'`).
+ * A website's CSP: only same-origin resources, plus the origins of each directive. Images and fonts
+ * also allow `data:`, and styles `'unsafe-inline'`. It does not let the website be embedded in another
+ * (`frame-ancestors 'none'`) or load plugins (`object-src 'none'`). Errors are in the language of
+ * `scope`.
  */
-export function contentSecurityPolicy(origins: ContentSecurityPolicyOrigins = {}): string {
-  const sources = (base: string[], directive: string, extra: readonly string[] | undefined) => [...base, ...validSources(directive, extra ?? [])].join(' ');
+export function contentSecurityPolicy(origins: ContentSecurityPolicyOrigins = {}, scope?: IConstruct | Language): string {
+  const sources = (base: string[], directive: string, extra: readonly string[] | undefined) =>
+    [...base, ...validSources(directive, extra ?? [], scope)].join(' ');
   return [
     "default-src 'self'",
     `script-src ${sources(["'self'"], 'scriptSrc', origins.scriptSrc)}`,
@@ -214,17 +243,17 @@ export function contentSecurityPolicy(origins: ContentSecurityPolicyOrigins = {}
   ].join('; ');
 }
 
-/** Los orígenes de una directiva, sin repetir. Rechaza lo que rompería la cabecera o lo abriría todo. */
-function validSources(directive: string, sources: readonly string[]): string[] {
+/** A directive's origins, without repeats. Rejects what would break the header or open it to everything. */
+function validSources(directive: string, sources: readonly string[], scope: IConstruct | Language | undefined): string[] {
   for (const source of sources) {
     if (Token.isUnresolved(source)) continue;
-    if (source.length === 0 || /[\s;,]/.test(source)) throw new Error(`CSP: el origen "${source}" de ${directive} no puede estar vacío ni llevar espacios, ";" o ",".`);
-    if (source === '*' || source === 'https:' || source === 'http:') throw new Error(`CSP: "${source}" en ${directive} admite cualquier origen; da los orígenes uno a uno.`);
+    if (source.length === 0 || /[\s;,]/.test(source)) throw new Error(messages(scope).badSource(source, directive));
+    if (source === '*' || source === 'https:' || source === 'http:') throw new Error(messages(scope).anySource(source, directive));
   }
   return [...new Set(sources)];
 }
 
-/** Función de CloudFront (viewer request) de una SPA: las rutas sin extensión sirven `index.html`. */
+/** A SPA's CloudFront function (viewer request): paths without an extension serve `index.html`. */
 export const SPA_REWRITE_CODE = `function handler(event) {
   var request = event.request;
   var last = request.uri.split('/').pop();
@@ -235,15 +264,15 @@ export const SPA_REWRITE_CODE = `function handler(event) {
 }`;
 
 /**
- * Web estática en CloudFront sobre un bucket privado (Origin Access Control), con TLS 1.2 o superior,
- * HTTP/3, cabeceras de seguridad (CSP, HSTS…), `noindex` opcional y, en una SPA, una función que sirve
- * `index.html` en cualquier ruta.
+ * A static website on CloudFront over a private bucket (Origin Access Control), with TLS 1.2 or later,
+ * HTTP/3, security headers (CSP, HSTS…), optional `noindex` and, in a SPA, a function that serves
+ * `index.html` on any path.
  *
  * ```ts
  * new StaticSite(this, 'Account', {
- *   bucket: accountBucket, // SiteBucket del stack con estado
+ *   bucket: accountBucket, // SiteBucket from the stateful stack
  *   domainName: 'account.example.com',
- *   certificate,           // de CloudFrontCertificate, en us-east-1
+ *   certificate,           // from CloudFrontCertificate, in us-east-1
  *   hostedZone: zone,
  *   noIndex: true,
  * });
@@ -253,32 +282,30 @@ export class StaticSite extends Construct {
   readonly distribution: cloudfront.Distribution;
   readonly responseHeadersPolicy: cloudfront.ResponseHeadersPolicy;
   readonly rewriteFunction?: cloudfront.Function;
-  /** La dirección de la web: su dominio propio o, sin él, el de CloudFront (`https://d111111abcdef8.cloudfront.net`). */
+  /** The website's URL: its custom domain or, without one, CloudFront's (`https://d111111abcdef8.cloudfront.net`). */
   readonly url: string;
 
   constructor(scope: Construct, id: string, props: StaticSiteProps) {
     super(scope, id);
     const spa = props.spa ?? true;
-    if (props.domainName !== undefined && props.certificate === undefined) {
-      throw new Error(`${this.node.path}: el dominio propio necesita \`certificate\` (en us-east-1).`);
-    }
+    if (props.domainName !== undefined && props.certificate === undefined) throw new Error(messages(this).noCertificate(this.node.path));
     if (props.certificate !== undefined) assertUsEast1(this, props.certificate);
 
-    // Una referencia importada: la política del bucket ya deja leer a CloudFront (SiteBucket), y así
-    // la distribución no modifica el stack del bucket ni crea una referencia circular.
+    // An imported reference: the bucket policy already lets CloudFront read (SiteBucket), so the
+    // distribution does not modify the bucket's stack or create a circular reference.
     const source = props.bucket instanceof SiteBucket ? props.bucket.bucket : props.bucket;
     const bucket = s3.Bucket.fromBucketAttributes(this, 'Bucket', {
       bucketArn: source.bucketArn,
       bucketName: source.bucketName,
       bucketRegionalDomainName: source.bucketRegionalDomainName,
     });
-    Annotations.of(this).acknowledgeWarning('@aws-cdk/aws-cloudfront-origins:updateImportedBucketPolicyOac', 'SiteBucket ya deja leer a CloudFront');
+    Annotations.of(this).acknowledgeWarning('@aws-cdk/aws-cloudfront-origins:updateImportedBucketPolicyOac', 'SiteBucket already lets CloudFront read');
 
     this.responseHeadersPolicy = new cloudfront.ResponseHeadersPolicy(this, 'Headers', {
-      comment: `Cabeceras de seguridad de ${this.node.path}`.slice(0, 128),
+      comment: `Security headers of ${this.node.path}`.slice(0, 128),
       securityHeadersBehavior: {
         contentSecurityPolicy: {
-          contentSecurityPolicy: typeof props.contentSecurityPolicy === 'string' ? props.contentSecurityPolicy : contentSecurityPolicy(props.contentSecurityPolicy),
+          contentSecurityPolicy: typeof props.contentSecurityPolicy === 'string' ? props.contentSecurityPolicy : contentSecurityPolicy(props.contentSecurityPolicy, this),
           override: true,
         },
         strictTransportSecurity: { accessControlMaxAge: Duration.days(730), includeSubdomains: true, preload: true, override: true },
@@ -294,7 +321,7 @@ export class StaticSite extends Construct {
       this.rewriteFunction = new cloudfront.Function(this, 'SpaRewrite', {
         code: cloudfront.FunctionCode.fromInline(SPA_REWRITE_CODE),
         runtime: cloudfront.FunctionRuntime.JS_2_0,
-        comment: 'Sirve index.html en las rutas de la SPA',
+        comment: 'Serves index.html on the SPA paths',
       });
     }
 
@@ -313,7 +340,7 @@ export class StaticSite extends Construct {
       defaultRootObject: spa ? 'index.html' : undefined,
       domainNames: props.domainName === undefined ? undefined : [props.domainName],
       certificate: props.certificate,
-      // Sin certificado propio, CloudFront usa el suyo, con una política fija: la versión mínima no aplica.
+      // Without a custom certificate, CloudFront uses its own, with a fixed policy: the minimum version does not apply.
       minimumProtocolVersion: props.certificate === undefined ? undefined : cloudfront.SecurityPolicyProtocol.TLS_V1_2_2021,
       httpVersion: cloudfront.HttpVersion.HTTP2_AND_3,
       priceClass: props.priceClass ?? cloudfront.PriceClass.PRICE_CLASS_100,
@@ -337,17 +364,15 @@ export class StaticSite extends Construct {
   }
 
   /**
-   * Sube la web en tres partes: los ficheros con hash (caché de un año, sin borrar los anteriores), el
-   * `config.json` del entorno (sin caché, también en CloudFront) y el resto (revalidados en cada
-   * visita), que va el último e invalida la caché de CloudFront.
+   * Uploads the website in three parts: the hashed files (one-year cache, without deleting the previous
+   * ones), the environment's `config.json` (no cache, also in CloudFront) and the rest (revalidated on
+   * every visit), which goes last and invalidates CloudFront's cache.
    */
   private deployContent(bucket: s3.IBucket, origin: cloudfront.IOrigin, content: SiteContentOptions): void {
     const directory = resolve(content.directory);
-    if (!existsSync(directory) || !statSync(directory).isDirectory()) {
-      throw new Error(`${this.node.path}: no existe el directorio de la web ${directory}; compílala antes de generar.`);
-    }
+    if (!existsSync(directory) || !statSync(directory).isDirectory()) throw new Error(messages(this).noDirectory(this.node.path, directory));
     const configFileName = content.configFileName ?? 'config.json';
-    if (!/^[A-Za-z0-9._-]+$/.test(configFileName)) throw new Error(`${this.node.path}: \`configFileName\` es un nombre de fichero en la raíz: "${configFileName}".`);
+    if (!/^[A-Za-z0-9._-]+$/.test(configFileName)) throw new Error(messages(this).configFileName(this.node.path, configFileName));
     const immutable = [...(content.immutable ?? ['assets/*'])];
     const memoryLimit = content.memoryLimit ?? 512;
     const source = s3deploy.Source.asset(directory);
@@ -401,17 +426,17 @@ export class StaticSite extends Construct {
 }
 
 export interface CloudFrontCertificateProps {
-  /** Dominio principal del certificado. */
+  /** The certificate's main domain. */
   readonly domainName: string;
-  /** Otros nombres (por ejemplo, el dominio del inicio de sesión). */
+  /** Other names (for example, the login domain). */
   readonly subjectAlternativeNames?: readonly string[];
-  /** Zona en la que se valida por DNS. */
+  /** Zone where it is validated by DNS. */
   readonly hostedZone: route53.IHostedZone;
 }
 
 /**
- * Certificado para CloudFront o para el dominio propio de Cognito, que AWS exige en `us-east-1`. Va en
- * un stack de esa región; los stacks que lo usan en otra región necesitan `crossRegionReferences: true`.
+ * A certificate for CloudFront or for Cognito's custom domain, which AWS requires in `us-east-1`. It
+ * goes in a stack of that region; stacks that use it in another region need `crossRegionReferences: true`.
  */
 export class CloudFrontCertificate extends Construct {
   readonly certificate: acm.Certificate;
@@ -420,7 +445,7 @@ export class CloudFrontCertificate extends Construct {
     super(scope, id);
     const region = Stack.of(this).region;
     if (Token.isUnresolved(region) || region !== 'us-east-1') {
-      throw new Error(`${this.node.path}: el certificado tiene que ir en un stack de us-east-1 (este es de ${Token.isUnresolved(region) ? 'una región sin fijar' : region}).`);
+      throw new Error(messages(this).certificateStack(this.node.path, Token.isUnresolved(region) ? undefined : region));
     }
     this.certificate = new acm.Certificate(this, 'Certificate', {
       domainName: props.domainName,
@@ -434,7 +459,7 @@ export class CloudFrontCertificate extends Construct {
   }
 }
 
-/** Falla si se sabe que el certificado no está en `us-east-1`. */
+/** Fails if the certificate is known not to be in `us-east-1`. */
 function assertUsEast1(scope: Construct, certificate: acm.ICertificate): void {
   let region: string | undefined;
   if (!Token.isUnresolved(certificate.certificateArn)) {
@@ -443,6 +468,6 @@ function assertUsEast1(scope: Construct, certificate: acm.ICertificate): void {
     region = Stack.of(certificate).region;
   }
   if (region !== undefined && region !== 'us-east-1') {
-    throw new Error(`${scope.node.path}: CloudFront exige el certificado en us-east-1, y este es de ${region}.`);
+    throw new Error(messages(scope).certificateRegion(scope.node.path, region));
   }
 }

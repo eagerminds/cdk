@@ -7,7 +7,7 @@ import { testStack } from './helpers.js';
 
 const BUS = 'arn:aws:events:eu-west-1:123456789012:event-bus/platform';
 
-/** Un registro del Stream de DynamoDB con un elemento de la bandeja, con el formato por defecto. */
+/** A DynamoDB Stream record with an outbox item, in the default format. */
 function record(eventId: string, detail: unknown) {
   return {
     eventName: 'INSERT',
@@ -16,7 +16,7 @@ function record(eventId: string, detail: unknown) {
       NewImage: {
         PK: { S: `OUTBOX#${eventId}` },
         SK: { S: 'EVENT' },
-        source: { S: 'eagerminds.permisos' },
+        source: { S: 'acme.entitlements' },
         detailType: { S: 'entitlements.changed' },
         detail: { S: JSON.stringify(detail) },
         expiresAt: { N: '1767225600' },
@@ -25,7 +25,7 @@ function record(eventId: string, detail: unknown) {
   };
 }
 
-/** Evalúa la expresión de las entradas de PutEvents como lo hace Step Functions (`$states.input`). */
+/** Evaluates the PutEvents entries expression like Step Functions does (`$states.input`). */
 async function entries(input: unknown, template = {}) {
   return jsonata(entriesExpression(BUS, template)).evaluate({}, { states: { input } });
 }
@@ -38,7 +38,7 @@ function outboxStack() {
 }
 
 describe('Outbox', () => {
-  it('lee el Stream con un Pipe que filtra los elementos insertados con el prefijo', () => {
+  it('reads the Stream with a Pipe that filters the inserted items with the prefix', () => {
     const { stack, table, bus } = outboxStack();
     new Outbox(stack, 'Outbox', { table, bus });
     const template = Template.fromStack(stack);
@@ -61,7 +61,7 @@ describe('Outbox', () => {
     template.hasResourceProperties('AWS::StepFunctions::StateMachine', { StateMachineType: 'EXPRESS', TracingConfiguration: { Enabled: true } });
   });
 
-  it('da al Pipe solo lo que necesita: leer el Stream, ejecutar la publicación y escribir en la DLQ', () => {
+  it('gives the Pipe only what it needs: read the Stream, run the publishing and write to the DLQ', () => {
     const { stack, table, bus } = outboxStack();
     new Outbox(stack, 'Outbox', { table, bus });
     const template = Template.fromStack(stack);
@@ -84,7 +84,7 @@ describe('Outbox', () => {
     });
   });
 
-  it('crea las alarmas de la DLQ, del Pipe y de la publicación', () => {
+  it('creates the DLQ, Pipe and publishing alarms', () => {
     const { stack, table, bus } = outboxStack();
     const outbox = new Outbox(stack, 'Outbox', { table, bus });
     const template = Template.fromStack(stack);
@@ -94,14 +94,14 @@ describe('Outbox', () => {
     expect(outbox.alarms).toHaveLength(3);
   });
 
-  it('falla si la tabla no tiene Streams o el lote no cabe en PutEvents', () => {
+  it('fails if the table has no Streams or the batch does not fit in PutEvents', () => {
     const stack = testStack();
     const bus = new events.EventBus(stack, 'Bus');
-    expect(() => new Outbox(stack, 'A', { table: new Table(stack, 'NoStream'), bus })).toThrow(/necesita Streams/);
-    expect(() => new Outbox(stack, 'B', { table: new Table(stack, 'WithStream', { stream: true }), bus, batchSize: 11 })).toThrow(/va de 1 a 10/);
+    expect(() => new Outbox(stack, 'A', { table: new Table(stack, 'NoStream'), bus })).toThrow(/needs Streams/);
+    expect(() => new Outbox(stack, 'B', { table: new Table(stack, 'WithStream', { stream: true }), bus, batchSize: 11 })).toThrow(/goes from 1 to 10/);
   });
 
-  it('la máquina publica con PutEvents y falla si EventBridge rechaza algún evento', () => {
+  it('the state machine publishes with PutEvents and fails if EventBridge rejects any event', () => {
     const definition = publisherDefinition(BUS, {}) as { QueryLanguage: string; States: Record<string, Record<string, unknown>> };
     expect(definition.QueryLanguage).toBe('JSONata');
     expect(definition.States.Publish?.Resource).toBe('arn:aws:states:::events:putEvents');
@@ -109,23 +109,23 @@ describe('Outbox', () => {
     expect(definition.States.Failed?.Type).toBe('Fail');
   });
 
-  it('convierte cada registro en una entrada con el detail como texto JSON, que el bus publica como objeto', async () => {
-    const detail = { meta: { eventId: 'e1', productIds: ['tienda'] }, data: { accountId: 'a1' } };
+  it('turns each record into an entry with the detail as a JSON string, which the bus publishes as an object', async () => {
+    const detail = { meta: { eventId: 'e1', productIds: ['shop'] }, data: { accountId: 'a1' } };
     const result = await entries([record('e1', detail), record('e2', { meta: {}, data: {} })]);
     expect(result).toEqual([
-      { EventBusName: BUS, Source: 'eagerminds.permisos', DetailType: 'entitlements.changed', Detail: JSON.stringify(detail) },
-      { EventBusName: BUS, Source: 'eagerminds.permisos', DetailType: 'entitlements.changed', Detail: '{"meta":{},"data":{}}' },
+      { EventBusName: BUS, Source: 'acme.entitlements', DetailType: 'entitlements.changed', Detail: JSON.stringify(detail) },
+      { EventBusName: BUS, Source: 'acme.entitlements', DetailType: 'entitlements.changed', Detail: '{"meta":{},"data":{}}' },
     ]);
-    // PutEvents recibe Detail como texto y el evento lleva ese JSON como objeto.
+    // PutEvents gets Detail as a string and the event carries that JSON as an object.
     expect(JSON.parse((result as { Detail: string }[])[0]!.Detail)).toEqual(detail);
   });
 
-  it('con un solo registro sigue dando una lista, también si no llega en una lista', async () => {
+  it('with a single record it still gives a list, also if it does not arrive in a list', async () => {
     expect(await entries([record('e1', {})])).toHaveLength(1);
     expect(await entries(record('e1', {}))).toHaveLength(1);
   });
 
-  it('admite una plantilla: valores fijos, otros atributos y un detail hecho de atributos', async () => {
+  it('accepts a template: fixed values, other attributes and a detail made of attributes', async () => {
     const input = [
       {
         dynamodb: {
@@ -141,7 +141,7 @@ describe('Outbox', () => {
     expect(result).toEqual([{ EventBusName: BUS, Source: 'shop.orders', DetailType: 'order.created', Detail: '{"id":"o1","customer":"c1"}' }]);
   });
 
-  it('pone la expresión en la definición de la máquina, con el bus resuelto al desplegar', () => {
+  it('puts the expression in the state machine definition, with the bus resolved on deployment', () => {
     const { stack, table, bus } = outboxStack();
     new Outbox(stack, 'Outbox', { table, bus, prefix: 'EVT#', keyAttribute: 'pk' });
     const template = Template.fromStack(stack);

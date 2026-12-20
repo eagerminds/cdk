@@ -5,9 +5,9 @@ cdk.out
 *.tsbuildinfo
 .idea
 .DS_Store
-# Lo que generan los tests y el toolkit de ci-cd (cicd test, cicd package)
+# What the tests and the ci-cd toolkit generate (cicd test, cicd package)
 coverage
 test-results
 .cicd
-# Proyectos que generan los tests de la plantilla
+# Projects the template tests generate
 .cache

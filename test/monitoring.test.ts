@@ -6,7 +6,7 @@ import { AlarmNotifications, ApiService, HttpApi, Outbox, QueueConsumer, Service
 import { fixture, handlerEntry, testStack } from './helpers.js';
 
 describe('AlarmNotifications', () => {
-  it('envía por email todas las alarmas del stack, también las creadas después', () => {
+  it('emails every alarm of the stack, also those created later', () => {
     const stack = testStack();
     new AlarmNotifications(stack, 'Alarms', { emails: ['ops@example.com', 'dev@example.com'] });
     const consumer = new QueueConsumer(stack, 'Events', { consumer: { entry: handlerEntry } });
@@ -25,7 +25,7 @@ describe('AlarmNotifications', () => {
     }
   });
 
-  it('usa un tema ya creado y puede no avisar al volver a estar bien', () => {
+  it('uses an existing topic and can skip notifying when back to OK', () => {
     const stack = testStack();
     const topic = sns.Topic.fromTopicArn(stack, 'Topic', 'arn:aws:sns:eu-west-1:123456789012:alarms');
     new AlarmNotifications(stack, 'Alarms', { topic, notifyOnOk: false });
@@ -35,24 +35,24 @@ describe('AlarmNotifications', () => {
     template.allResourcesProperties('AWS::CloudWatch::Alarm', { AlarmActions: ['arn:aws:sns:eu-west-1:123456789012:alarms'], OKActions: Match.absent() });
   });
 
-  it('exige emails o un tema', () => {
-    expect(() => new AlarmNotifications(testStack(), 'Alarms', {})).toThrow(/indica `emails` o `topic`/);
-    expect(() => new AlarmNotifications(testStack(), 'Alarms', { emails: [] })).toThrow(/no puede estar vacío/);
+  it('requires emails or a topic', () => {
+    expect(() => new AlarmNotifications(testStack(), 'Alarms', {})).toThrow(/give `emails` or `topic`/);
+    expect(() => new AlarmNotifications(testStack(), 'Alarms', { emails: [] })).toThrow(/cannot be empty/);
   });
 });
 
 describe('ServiceDashboard', () => {
-  it('crea el panel de un servicio con sus Lambdas, el API, las colas, la bandeja de salida y las trazas', () => {
+  it('creates a service dashboard with its functions, the API, the queues, the outbox and the traces', () => {
     const stack = testStack();
     const api = new HttpApi(stack, 'Api');
-    const service = new ApiService(stack, 'Permisos', { api, contract: fixture('openapi.yaml'), tags: ['Permisos'], entry: handlerEntry });
+    const service = new ApiService(stack, 'Entitlements', { api, contract: fixture('openapi.yaml'), tags: ['Entitlements'], entry: handlerEntry });
     const queue = new QueueConsumer(stack, 'Events', { consumer: { entry: handlerEntry } });
     const outbox = new Outbox(stack, 'Outbox', { table: new Table(stack, 'Table', { stream: true }), bus: new events.EventBus(stack, 'Bus') });
-    new ServiceDashboard(stack, 'Dashboard', { title: 'Permisos', functions: [service], api, queues: [queue], outboxes: [outbox] });
+    new ServiceDashboard(stack, 'Dashboard', { title: 'Entitlements', functions: [service], api, queues: [queue], outboxes: [outbox] });
 
     const dashboard = Object.values(Template.fromStack(stack).findResources('AWS::CloudWatch::Dashboard'))[0];
     const body = JSON.stringify(dashboard?.Properties.DashboardBody);
-    for (const text of ['# Permisos', 'xray:traces', 'Llamadas', 'Errores', 'Duración p95', 'Peticiones al API', 'Cola Events', 'Bandeja de salida Outbox']) {
+    for (const text of ['# Entitlements', 'xray:traces', 'Invocations', 'Errors', 'p95 duration', 'API requests', 'Queue Events', 'Outbox Outbox']) {
       expect(body).toContain(text);
     }
   });

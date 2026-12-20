@@ -8,7 +8,7 @@ import { CloudFrontCertificate, contentSecurityPolicy, SiteBucket, SPA_REWRITE_C
 import { actions, fixture, testStack } from './helpers.js';
 
 describe('SiteBucket', () => {
-  it('crea un bucket privado, cifrado, con versiones, que solo deja leer a CloudFront de la cuenta', () => {
+  it('creates a private, encrypted, versioned bucket that only lets the account CloudFront read', () => {
     const stack = testStack();
     new SiteBucket(stack, 'Site');
     const template = Template.fromStack(stack);
@@ -34,7 +34,7 @@ describe('SiteBucket', () => {
     });
   });
 
-  it('variante de ficheros: CORS para subir con enlaces firmados y permiso de subir y consultar en un prefijo, con ListBucket', () => {
+  it('files variant: CORS to upload with signed URLs and permission to upload and look up in a prefix, with ListBucket', () => {
     const stack = testStack();
     const media = new SiteBucket(stack, 'Media', { uploadOrigins: ['https://admin.example.com'], allowCloudFrontList: true });
     media.grantUpload(new iam.Role(stack, 'Ads', { assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com') }), 'ads/');
@@ -57,7 +57,7 @@ describe('SiteBucket', () => {
 });
 
 describe('StaticSite', () => {
-  it('SPA en CloudFront con OAC, TLS 1.2, HTTP/3, cabeceras de seguridad, noindex y la función de index.html', () => {
+  it('SPA on CloudFront with OAC, TLS 1.2, HTTP/3, security headers, noindex and the index.html function', () => {
     const app = new App();
     const core = testStack({ app, id: 'Core' });
     const web = testStack({ app, id: 'Web', crossRegionReferences: true });
@@ -93,13 +93,13 @@ describe('StaticSite', () => {
     });
     template.hasResourceProperties('AWS::CloudFront::Function', { FunctionConfig: Match.objectLike({ Runtime: 'cloudfront-js-2.0' }) });
     template.resourceCountIs('AWS::Route53::RecordSet', 2);
-    // La distribución no toca el stack del bucket: no hay referencia circular.
+    // The distribution does not touch the bucket stack: there is no circular reference.
     Template.fromStack(core).resourceCountIs('AWS::CloudFront::Distribution', 0);
     expect(core.dependencies).not.toContain(web);
     Annotations.fromStack(web).hasNoWarning('*', Match.stringLikeRegexp('bucket policy'));
   });
 
-  it('variante de ficheros sin función ni index.html', () => {
+  it('files variant without a function or index.html', () => {
     const stack = testStack();
     const site = new StaticSite(stack, 'Media', { bucket: new SiteBucket(stack, 'Bucket'), spa: false });
     expect(Annotations.fromStack(stack).findWarning('*', Match.anyValue())).toEqual([]);
@@ -111,7 +111,7 @@ describe('StaticSite', () => {
     });
   });
 
-  it('construye la CSP con los orígenes de cada directiva, sobre una de solo el mismo origen', () => {
+  it('builds the CSP with the origins of each directive, on top of a same-origin-only one', () => {
     const app = new App();
     const core = testStack({ app, id: 'Core' });
     const web = testStack({ app, id: 'Web' });
@@ -135,17 +135,17 @@ describe('StaticSite', () => {
     expect(text).toContain("frame-ancestors 'none'");
   });
 
-  it('la CSP por defecto solo admite el mismo origen, y rechaza orígenes que rompen la cabecera o admiten cualquiera', () => {
+  it('the default CSP only allows the same origin, and rejects origins that break the header or allow any', () => {
     expect(contentSecurityPolicy()).toBe(
       "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; " +
         "frame-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'",
     );
-    expect(() => contentSecurityPolicy({ connectSrc: ['https://a.com; script-src *'] })).toThrow(/no puede estar vacío ni llevar espacios/);
-    expect(() => contentSecurityPolicy({ imgSrc: ['https:'] })).toThrow(/admite cualquier origen/);
-    expect(() => contentSecurityPolicy({ scriptSrc: ['*'] })).toThrow(/admite cualquier origen/);
+    expect(() => contentSecurityPolicy({ connectSrc: ['https://a.com; script-src *'] })).toThrow(/cannot be empty or contain spaces/);
+    expect(() => contentSecurityPolicy({ imgSrc: ['https:'] })).toThrow(/allows any origin/);
+    expect(() => contentSecurityPolicy({ scriptSrc: ['*'] })).toThrow(/allows any origin/);
   });
 
-  it('sube la web con caché de un año en los ficheros con hash, el config.json del entorno sin caché y el resto revalidado, e invalida CloudFront', () => {
+  it('uploads the website with a one-year cache for hashed files, the environment config.json without cache and the rest revalidated, and invalidates CloudFront', () => {
     const app = new App();
     const core = testStack({ app, id: 'Core' });
     const web = testStack({ app, id: 'Web' });
@@ -180,7 +180,7 @@ describe('StaticSite', () => {
     });
   });
 
-  it('sin config sube también el config.json de la compilación, y rechaza un directorio que no existe', () => {
+  it('without config it also uploads the build config.json, and rejects a directory that does not exist', () => {
     const stack = testStack();
     new StaticSite(stack, 'Site', { bucket: new SiteBucket(stack, 'Bucket'), content: { directory: fixture('web'), immutable: [] } });
     const template = Template.fromStack(stack);
@@ -188,18 +188,18 @@ describe('StaticSite', () => {
     expect(deployments).toHaveLength(1);
     expect(deployments[0]?.Properties.Exclude).toBeUndefined();
     template.hasResourceProperties('AWS::CloudFront::Distribution', { DistributionConfig: Match.objectLike({ CacheBehaviors: Match.absent() }) });
-    expect(() => new StaticSite(stack, 'Missing', { bucket: new SiteBucket(stack, 'Other'), content: { directory: fixture('no-web') } })).toThrow(/no existe el directorio de la web/);
+    expect(() => new StaticSite(stack, 'Missing', { bucket: new SiteBucket(stack, 'Other'), content: { directory: fixture('no-web') } })).toThrow(/website directory .* does not exist/);
   });
 
-  it('rechaza un certificado que no está en us-east-1', () => {
+  it('rejects a certificate that is not in us-east-1', () => {
     const stack = testStack();
     const certificate = acm.Certificate.fromCertificateArn(stack, 'Cert', 'arn:aws:acm:eu-west-1:123456789012:certificate/abc');
     expect(() => new StaticSite(stack, 'Site', { bucket: new SiteBucket(stack, 'Bucket'), domainName: 'a.example.com', certificate })).toThrow(
-      /exige el certificado en us-east-1/,
+      /requires the certificate in us-east-1/,
     );
   });
 
-  it('la función sirve index.html en las rutas sin extensión', () => {
+  it('the function serves index.html on paths without an extension', () => {
     const handler = new Function(`${SPA_REWRITE_CODE}; return handler;`)() as (event: { request: { uri: string } }) => { uri: string };
     expect(handler({ request: { uri: '/auth/callback' } }).uri).toBe('/index.html');
     expect(handler({ request: { uri: '/' } }).uri).toBe('/index.html');
@@ -208,7 +208,7 @@ describe('StaticSite', () => {
 });
 
 describe('CloudFrontCertificate', () => {
-  it('se crea en us-east-1 con validación por DNS', () => {
+  it('is created in us-east-1 with DNS validation', () => {
     const stack = testStack({ env: { account: '123456789012', region: 'us-east-1' } });
     const zone = route53.HostedZone.fromHostedZoneAttributes(stack, 'Zone', { hostedZoneId: 'Z1', zoneName: 'example.com' });
     new CloudFrontCertificate(stack, 'Cert', { domainName: 'account.example.com', subjectAlternativeNames: ['admin.example.com'], hostedZone: zone });
@@ -219,9 +219,9 @@ describe('CloudFrontCertificate', () => {
     });
   });
 
-  it('falla en otra región', () => {
+  it('fails in another region', () => {
     const stack = testStack();
     const zone = route53.HostedZone.fromHostedZoneAttributes(stack, 'Zone', { hostedZoneId: 'Z1', zoneName: 'example.com' });
-    expect(() => new CloudFrontCertificate(stack, 'Cert', { domainName: 'a.example.com', hostedZone: zone })).toThrow(/tiene que ir en un stack de us-east-1/);
+    expect(() => new CloudFrontCertificate(stack, 'Cert', { domainName: 'a.example.com', hostedZone: zone })).toThrow(/must go in a us-east-1 stack/);
   });
 });

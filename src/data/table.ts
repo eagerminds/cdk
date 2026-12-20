@@ -3,72 +3,84 @@ import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as kms from 'aws-cdk-lib/aws-kms';
 import { Construct } from 'constructs';
+import { catalog } from '../i18n/language.js';
 
-/** Un atributo de clave: nombre y tipo. Por defecto, texto (`S`). */
+const messages = catalog({
+  en: {
+    recoveryPeriod: (path: string) => `${path}: \`recoveryPeriodInDays\` goes from 1 to 35.`,
+    emptyPrefixes: (path: string) => `${path}: the protected prefixes cannot be empty.`,
+  },
+  es: {
+    recoveryPeriod: (path: string) => `${path}: \`recoveryPeriodInDays\` va de 1 a 35.`,
+    emptyPrefixes: (path: string) => `${path}: los prefijos protegidos no pueden estar vacíos.`,
+  },
+});
+
+/** A key attribute: name and type. Default: string (`S`). */
 export type KeyAttribute = string | { readonly name: string; readonly type: 'S' | 'N' | 'B' };
 
 export interface TableIndex {
   readonly name: string;
   readonly partitionKey: KeyAttribute;
   readonly sortKey?: KeyAttribute;
-  /** Atributos que se copian al índice: todos (`ALL`, por defecto), solo las claves, o una lista. */
+  /** Attributes copied to the index: all (`ALL`, the default), only the keys, or a list. */
   readonly projection?: 'ALL' | 'KEYS_ONLY' | readonly string[];
 }
 
 export interface TableProps {
-  /** Nombre de la tabla. Por defecto, uno generado. */
+  /** Table name. Default: a generated one. */
   readonly tableName?: string;
-  /** Índices secundarios globales. */
+  /** Global secondary indexes. */
   readonly indexes?: readonly TableIndex[];
-  /** Atributo con la fecha de caducidad (segundos desde 1970), para borrar elementos con TTL. */
+  /** Attribute with the expiry date (seconds since 1970), to delete items with TTL. */
   readonly timeToLiveAttribute?: string;
-  /** Activa DynamoDB Streams con la imagen nueva de cada elemento (lo usa {@link Outbox}). Por defecto, no. */
+  /** Turns on DynamoDB Streams with the new image of each item (used by {@link Outbox}). Default: no. */
   readonly stream?: boolean;
-  /** Recuperación a un momento dado. Por defecto, activa. */
+  /** Point-in-time recovery. Default: on. */
   readonly pointInTimeRecovery?: boolean;
-  /** Días que se pueden recuperar (1 a 35). Por defecto, 35. */
+  /** Days that can be recovered (1 to 35). Default: 35. */
   readonly recoveryPeriodInDays?: number;
-  /** Protección contra borrado. Por defecto, activa. */
+  /** Deletion protection. Default: on. */
   readonly deletionProtection?: boolean;
-  /** Qué pasa con la tabla al quitarla del stack. Por defecto, se conserva. */
+  /** What happens to the table when it is removed from the stack. Default: it is kept. */
   readonly removalPolicy?: RemovalPolicy;
-  /** Clave KMS propia. Por defecto, la de DynamoDB (la tabla siempre va cifrada). */
+  /** Customer KMS key. Default: DynamoDB's (the table is always encrypted). */
   readonly encryptionKey?: kms.IKey;
 }
 
 export interface GrantWriteOptions {
   /**
-   * Prefijos de la clave de partición (`PK`) cuyos elementos el rol no puede modificar ni borrar, por
-   * ejemplo `['AUDIT#']`: sí puede añadirlos y leerlos. Lo impide IAM con `dynamodb:LeadingKeys`.
+   * Prefixes of the partition key (`PK`) whose items the role cannot modify or delete, for example
+   * `['AUDIT#']`: it can still add and read them. IAM prevents it with `dynamodb:LeadingKeys`.
    *
-   * IAM no distingue un `PutItem` que añade de uno que sobrescribe: el servicio tiene que añadir con
-   * la condición `attribute_not_exists(PK)`.
+   * IAM does not tell a `PutItem` that adds from one that overwrites: the service has to add with the
+   * condition `attribute_not_exists(PK)`.
    */
   readonly protectedPrefixes?: readonly string[];
 }
 
-/** Acciones que modifican o borran un elemento existente. */
+/** Actions that modify or delete an existing item. */
 const MODIFY_ACTIONS = ['dynamodb:UpdateItem', 'dynamodb:DeleteItem', 'dynamodb:BatchWriteItem', 'dynamodb:PartiQLUpdate', 'dynamodb:PartiQLDelete'];
 
 /**
- * Tabla de DynamoDB bajo demanda con clave `PK`/`SK` y las protecciones de una tabla con datos:
- * recuperación a un momento dado, protección contra borrado y política de retención. Va en un stack
- * con estado, separado del código.
+ * An on-demand DynamoDB table with a `PK`/`SK` key and the protections of a table with data:
+ * point-in-time recovery, deletion protection and a retain policy. It goes in a stateful stack,
+ * separate from the code.
  *
  * ```ts
- * const table = new Table(this, 'Permisos', { timeToLiveAttribute: 'expiresAt', stream: true });
+ * const table = new Table(this, 'Entitlements', { timeToLiveAttribute: 'expiresAt', stream: true });
  * table.grantReadWrite(service, { protectedPrefixes: ['AUDIT#'] });
  * ```
  */
 export class Table extends Construct {
   readonly table: dynamodb.TableV2;
-  /** Si la tabla tiene Streams. */
+  /** Whether the table has Streams. */
   readonly streamEnabled: boolean;
 
   constructor(scope: Construct, id: string, props: TableProps = {}) {
     super(scope, id);
     const recoveryPeriodInDays = props.recoveryPeriodInDays ?? 35;
-    if (recoveryPeriodInDays < 1 || recoveryPeriodInDays > 35) throw new Error(`${this.node.path}: \`recoveryPeriodInDays\` va de 1 a 35.`);
+    if (recoveryPeriodInDays < 1 || recoveryPeriodInDays > 35) throw new Error(messages(this).recoveryPeriod(this.node.path));
     const pointInTimeRecovery = props.pointInTimeRecovery ?? true;
     this.streamEnabled = props.stream === true;
 
@@ -105,17 +117,17 @@ export class Table extends Construct {
     return this.table.tableArn;
   }
 
-  /** ARN del Stream, si la tabla se creó con `stream: true`. */
+  /** The Stream's ARN, if the table was created with `stream: true`. */
   get tableStreamArn(): string | undefined {
     return this.streamEnabled ? this.table.tableStreamArn : undefined;
   }
 
-  /** Lectura de la tabla y sus índices. */
+  /** Read access to the table and its indexes. */
   grantRead(grantee: iam.IGrantable): iam.Grant {
     return this.table.grantReadData(grantee);
   }
 
-  /** Lectura y escritura de la tabla y sus índices, con prefijos protegidos opcionales. */
+  /** Read and write access to the table and its indexes, with optional protected prefixes. */
   grantReadWrite(grantee: iam.IGrantable, options: GrantWriteOptions = {}): iam.Grant {
     const grant = this.table.grantReadWriteData(grantee);
     if (options.protectedPrefixes !== undefined && options.protectedPrefixes.length > 0) {
@@ -125,13 +137,11 @@ export class Table extends Construct {
   }
 
   /**
-   * Impide al rol modificar o borrar los elementos cuya clave de partición empieza por alguno de los
-   * prefijos: una denegación explícita, que gana a cualquier permiso que tenga o se le dé después.
+   * Prevents the role from modifying or deleting the items whose partition key starts with any of the
+   * prefixes: an explicit deny, which wins over any permission it has or gets later.
    */
   protectPrefixes(grantee: iam.IGrantable, prefixes: readonly string[]): void {
-    if (prefixes.length === 0 || prefixes.some((prefix) => prefix.length === 0)) {
-      throw new Error(`${this.node.path}: los prefijos protegidos no pueden estar vacíos.`);
-    }
+    if (prefixes.length === 0 || prefixes.some((prefix) => prefix.length === 0)) throw new Error(messages(this).emptyPrefixes(this.node.path));
     grantee.grantPrincipal.addToPrincipalPolicy(
       new iam.PolicyStatement({
         effect: iam.Effect.DENY,

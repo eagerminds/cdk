@@ -1,47 +1,50 @@
-// @eager-minds/cdk: constructos de AWS CDK seguros por defecto. Cada uno vale para cualquier proyecto.
+// @eager-minds/cdk: AWS CDK constructs that are secure by default. Each one works for any project.
 
-// API y servicios: rutas sacadas del contrato OpenAPI
+// API and services: routes taken from the OpenAPI contract
 export * from './api/http-api.js';
 export * from './api/api-service.js';
 export * from './api/openapi.js';
 export * from './lambda/node-function.js';
 
-// Datos
+// Data
 export * from './data/table.js';
 
-// Colas
+// Queues
 export * from './messaging/queue-consumer.js';
 
-// Eventos: bandeja de salida, suscripciones y reenvío entre cuentas
+// Events: outbox, subscriptions and forwarding between accounts
 export * from './events/outbox.js';
 export * from './events/subscriptions.js';
 export * from './events/forwarding.js';
 
-// Configuración en AppConfig
+// Configuration in AppConfig
 export * from './config/app-configuration.js';
 
-// Clave de firma
+// Signing key
 export * from './security/signing-key.js';
 
-// Correo
+// Mail
 export * from './mail/mail-identity.js';
 
-// Inicio de sesión
+// Sign-in
 export * from './auth/applications.js';
 export * from './auth/login-pool.js';
 
-// Webs estáticas
+// Static websites
 export * from './web/static-site.js';
 
-// Alarmas y paneles
+// Alarms and dashboards
 export * from './monitoring/alarms.js';
 export * from './monitoring/dashboard.js';
 
-// Ficheros temporales
+// Temporary files
 export * from './data/temporary-files-bucket.js';
 
-// Registro de llamadas a AWS
+// Record of AWS calls
 export * from './audit/account-trail.js';
 
-// Entornos de prueba que se borran enteros
+// Test environments that are deleted entirely
 export * from './lifecycle/disposable.js';
+
+// Language of the messages
+export * from './i18n/language.js';

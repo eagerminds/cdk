@@ -1,8 +1,10 @@
 # Referencia de las piezas
 
+[English](constructs.md) · Español
+
 Cada pieza de `@eager-minds/cdk` es un *constructo* de AWS CDK: una clase que crea, juntos y bien
 configurados, los recursos de AWS de una necesidad concreta. Aquí están todas, con sus opciones y
-ejemplos. Si eres nuevo en CDK, empieza por la [guía](empezar.md) y el [glosario](conceptos.md).
+ejemplos. Si eres nuevo en CDK, empieza por la [guía](getting-started.es.md) y el [glosario](glossary.es.md).
 
 ```ts
 import { ApiService, HttpApi, Table } from '@eager-minds/cdk';
@@ -12,8 +14,9 @@ import { ApiService, HttpApi, Table } from '@eager-minds/cdk';
 
 - **Sin estado en los constructos de código.** Las tablas, claves, buckets y grupos de usuarios van
   en un stack aparte, con protección contra borrado y retención (salvo en un entorno de prueba
-  marcado con [`makeDisposable`](#makedisposable)). Los stacks de código se pueden recrear. Los constructos están pensados para que un stack de código apunte al de datos y nunca al
-  revés: no hay referencias circulares.
+  marcado con [`makeDisposable`](#makedisposable)). Los stacks de código se pueden recrear. Los
+  constructos están pensados para que un stack de código apunte al de datos y nunca al revés: no hay
+  referencias circulares.
 - **Seguro por defecto.** Cifrado, mínimo privilegio, sin acceso público y registros activados. Para
   relajar algo hay que pedirlo explícitamente (por ejemplo, `deletionProtection: false`).
 - **Lo que viene de un contrato no se repite a mano.** Las rutas salen del contrato OpenAPI y las
@@ -39,6 +42,29 @@ const service = new ApiService(orders, 'Api', { api, contract, tags: ['Orders'],
 table.grantReadWrite(service, { protectedPrefixes: ['AUDIT#'] });
 new Outbox(orders, 'Outbox', { table, bus });
 new AlarmNotifications(orders, 'Alarms', { emails: ['ops@example.com'] });
+```
+
+## Idioma de los mensajes
+
+Los errores, avisos, descripciones de las alarmas y títulos de los paneles salen en inglés. Para
+verlos en español, pon el contexto `@eager-minds/cdk:language` (`LANGUAGE_CONTEXT`) a `es`, en el
+`context` de `cdk.json` o con `cdk synth -c @eager-minds/cdk:language=es`. Sin el contexto decide la
+variable de entorno `EAGERMINDS_CDK_LANG` (`LANGUAGE_ENV`); sin ninguno de los dos, inglés. Códigos
+como `ES`, `es-ES` o `es_ES.UTF-8` cuentan como `es`, y uno desconocido como no indicado.
+
+Las funciones sin scope (`contentSecurityPolicy`, `apiCallEventPattern`, `readContract`…) reciben el
+idioma como último argumento opcional. Las descripciones de los recursos (roles de IAM, reglas,
+máquinas de estados) van siempre en inglés.
+
+Un proyecto puede escribir sus propios mensajes igual, con `catalog`, que comprueba que los dos
+idiomas tienen las mismas claves y argumentos:
+
+```ts
+const messages = catalog({
+  en: { noEmails: 'alarmEmails: give at least one email address.' },
+  es: { noEmails: 'alarmEmails: indica al menos un correo.' },
+});
+throw new Error(messages(scope).noEmails);
 ```
 
 ## Constructos

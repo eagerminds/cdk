@@ -1,6 +1,8 @@
+import type { IConstruct } from 'constructs';
+import { catalog, type Language } from '../i18n/language.js';
 import { isRecord, readStructuredFile } from '../internal/files.js';
 
-/** Un documento OpenAPI 3, ya leído. Solo se usan `paths`, `security` y los tags de cada operación. */
+/** An OpenAPI 3 document, already read. Only `paths`, `security` and each operation's tags are used. */
 export interface OpenApiDocument {
   readonly openapi: string;
   readonly paths?: Readonly<Record<string, unknown>>;
@@ -8,42 +10,63 @@ export interface OpenApiDocument {
   readonly [key: string]: unknown;
 }
 
-/** Una operación del contrato, convertida en una ruta de un HTTP API de API Gateway. */
+/** A contract operation, turned into a route of an API Gateway HTTP API. */
 export interface ContractOperation {
-  /** Método en mayúsculas, por ejemplo `GET`. */
+  /** Uppercase method, for example `GET`. */
   readonly method: string;
-  /** Ruta del contrato, por ejemplo `/me/products/{productId}`. */
+  /** The contract path, for example `/me/products/{productId}`. */
   readonly path: string;
-  /** Clave de la ruta en API Gateway: `GET /me/products/{productId}`. */
+  /** The route key in API Gateway: `GET /me/products/{productId}`. */
   readonly routeKey: string;
   readonly operationId?: string;
   readonly tags: readonly string[];
-  /** Si la operación pide autenticación (su `security`, o la del documento, no está vacía). */
+  /** Whether the operation requires authentication (its `security`, or the document's, is not empty). */
   readonly secured: boolean;
 }
 
 const METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'] as const;
-/** Métodos que admite un HTTP API. */
+/** The methods an HTTP API supports. */
 const SUPPORTED_METHODS = new Set(['GET', 'PUT', 'POST', 'DELETE', 'OPTIONS', 'HEAD', 'PATCH']);
 
+const messages = catalog({
+  en: {
+    theContract: 'the contract',
+    notOpenApi: (where: string) => `${where} is not an OpenAPI 3 document.`,
+    pathsNotObject: (where: string) => `${where}: \`paths\` must be an object.`,
+    unsupportedMethod: (where: string, method: string) => `${where}: an API Gateway HTTP API does not support the ${method} method.`,
+    leadingSlash: (where: string) => `${where}: the path must start with "/".`,
+    wholeSegment: (where: string, segment: string) => `${where}: API Gateway only supports parameters that take a whole segment, such as "{id}"; not "${segment}".`,
+    greedyLast: (where: string, segment: string) => `${where}: the greedy parameter "${segment}" can only be at the end of the path.`,
+  },
+  es: {
+    theContract: 'el contrato',
+    notOpenApi: (where: string) => `${where} no es un documento OpenAPI 3.`,
+    pathsNotObject: (where: string) => `${where}: \`paths\` tiene que ser un objeto.`,
+    unsupportedMethod: (where: string, method: string) => `${where}: un HTTP API de API Gateway no admite el método ${method}.`,
+    leadingSlash: (where: string) => `${where}: la ruta tiene que empezar por "/".`,
+    wholeSegment: (where: string, segment: string) => `${where}: API Gateway solo admite parámetros que ocupan un segmento entero, como "{id}"; no "${segment}".`,
+    greedyLast: (where: string, segment: string) => `${where}: el parámetro voraz "${segment}" solo puede ir al final de la ruta.`,
+  },
+});
+
 /**
- * Lee un contrato OpenAPI 3 en JSON o YAML (por ejemplo, el `openapi.json` que empaqueta la librería
- * que genera apifirst), o lo toma ya leído.
+ * Reads an OpenAPI 3 contract in JSON or YAML (for example, the `openapi.json` packaged by the library
+ * that apifirst generates), or takes it already read. Errors are in the language of `scope`.
  */
-export function readContract(source: string | OpenApiDocument): OpenApiDocument {
-  const document = typeof source === 'string' ? readStructuredFile(source) : source;
-  const where = typeof source === 'string' ? source : 'el contrato';
+export function readContract(source: string | OpenApiDocument, scope?: IConstruct | Language): OpenApiDocument {
+  const text = messages(scope);
+  const document = typeof source === 'string' ? readStructuredFile(source, scope) : source;
+  const where = typeof source === 'string' ? source : text.theContract;
   if (!isRecord(document) || typeof document.openapi !== 'string' || !document.openapi.startsWith('3.')) {
-    throw new Error(`${where} no es un documento OpenAPI 3.`);
+    throw new Error(text.notOpenApi(where));
   }
-  if (document.paths !== undefined && !isRecord(document.paths)) {
-    throw new Error(`${where}: \`paths\` tiene que ser un objeto.`);
-  }
+  if (document.paths !== undefined && !isRecord(document.paths)) throw new Error(text.pathsNotObject(where));
   return document as OpenApiDocument;
 }
 
-/** Todas las operaciones del contrato, como rutas de API Gateway. Rechaza lo que un HTTP API no admite. */
-export function contractOperations(document: OpenApiDocument, pathPrefix = ''): ContractOperation[] {
+/** Every operation in the contract, as API Gateway routes. Rejects what an HTTP API does not support. */
+export function contractOperations(document: OpenApiDocument, pathPrefix = '', scope?: IConstruct | Language): ContractOperation[] {
+  const text = messages(scope);
   const operations: ContractOperation[] = [];
   for (const [path, item] of Object.entries(document.paths ?? {})) {
     if (!isRecord(item)) continue;
@@ -52,9 +75,9 @@ export function contractOperations(document: OpenApiDocument, pathPrefix = ''): 
       if (!isRecord(operation)) continue;
       const upper = method.toUpperCase();
       const where = `${upper} ${path}${typeof operation.operationId === 'string' ? ` (${operation.operationId})` : ''}`;
-      if (!SUPPORTED_METHODS.has(upper)) throw new Error(`${where}: un HTTP API de API Gateway no admite el método ${upper}.`);
+      if (!SUPPORTED_METHODS.has(upper)) throw new Error(text.unsupportedMethod(where, upper));
       const routePath = `${pathPrefix}${path}`;
-      validateRoutePath(routePath, where);
+      validateRoutePath(routePath, where, scope);
       const security = Array.isArray(operation.security) ? operation.security : document.security;
       operations.push({
         method: upper,
@@ -69,27 +92,24 @@ export function contractOperations(document: OpenApiDocument, pathPrefix = ''): 
   return operations;
 }
 
-/** Las operaciones con alguno de los tags indicados. */
+/** The operations with any of the given tags. */
 export function operationsWithTags(operations: readonly ContractOperation[], tags: readonly string[]): ContractOperation[] {
   const wanted = new Set(tags);
   return operations.filter((operation) => operation.tags.some((tag) => wanted.has(tag)));
 }
 
 /**
- * Comprueba que la ruta vale en API Gateway: cada parámetro ocupa un segmento entero (`{id}`), y solo
- * el último puede ser voraz (`{proxy+}`).
+ * Checks that the path is valid in API Gateway: every parameter takes a whole segment (`{id}`), and
+ * only the last one can be greedy (`{proxy+}`).
  */
-function validateRoutePath(path: string, where: string): void {
-  if (!path.startsWith('/')) throw new Error(`${where}: la ruta tiene que empezar por "/".`);
+function validateRoutePath(path: string, where: string, scope?: IConstruct | Language): void {
+  const text = messages(scope);
+  if (!path.startsWith('/')) throw new Error(text.leadingSlash(where));
   const segments = path.split('/').slice(1);
   segments.forEach((segment, index) => {
     if (!segment.includes('{') && !segment.includes('}')) return;
     const parameter = /^\{([A-Za-z0-9_.-]+)(\+?)\}$/.exec(segment);
-    if (parameter === null) {
-      throw new Error(`${where}: API Gateway solo admite parámetros que ocupan un segmento entero, como "{id}"; no "${segment}".`);
-    }
-    if (parameter[2] === '+' && index !== segments.length - 1) {
-      throw new Error(`${where}: el parámetro voraz "${segment}" solo puede ir al final de la ruta.`);
-    }
+    if (parameter === null) throw new Error(text.wholeSegment(where, segment));
+    if (parameter[2] === '+' && index !== segments.length - 1) throw new Error(text.greedyLast(where, segment));
   });
 }

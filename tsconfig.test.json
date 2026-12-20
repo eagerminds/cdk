@@ -5,10 +5,12 @@
     "declaration": false,
     "declarationMap": false,
     "noEmit": true,
-    // La plantilla importa sus ficheros con la extensión .ts (Node los ejecuta sin compilar) y la
-    // librería por su nombre, que aquí es el código fuente.
+    // The template imports its files with the .ts extension (Node runs them without compiling) and
+    // the library by its name, which here is the source code.
     "allowImportingTsExtensions": true,
     "paths": { "@eager-minds/cdk": ["./src/index.ts"] }
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "template/**/*.ts", "vitest.config.ts"]
+  "include": ["src/**/*.ts", "test/**/*.ts", "template/**/*.ts", "vitest.config.ts"],
+  // The example's configuration replaces the project's on init: it imports ../infra/config.ts from there.
+  "exclude": ["template/example/config"]
 }

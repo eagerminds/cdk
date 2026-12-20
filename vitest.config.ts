@@ -3,18 +3,18 @@ import { CURRENTLY_RECOMMENDED_FLAGS } from 'aws-cdk-lib/cx-api';
 import { defineConfig } from 'vitest/config';
 
 /**
- * Los tests se ejecutan dos veces: sin *feature flags* (una app que no los fija) y con los que activa
- * `cdk init` en un proyecto nuevo, que cambian cómo se generan las políticas, los ARN y las
- * referencias entre stacks. CDK lee el contexto de `CDK_CONTEXT_JSON` al crear cada `App`.
+ * The tests run twice: without *feature flags* (an app that does not set them) and with the ones
+ * `cdk init` turns on in a new project, which change how policies, ARNs and cross-stack references
+ * are generated. CDK reads the context from `CDK_CONTEXT_JSON` when it creates each `App`.
  */
 export default defineConfig({
-  // La plantilla de proyecto importa la librería por su nombre: aquí, el código fuente.
+  // The project template imports the library by its name: here, the source code.
   resolve: { alias: { '@eager-minds/cdk': fileURLToPath(new URL('./src/index.ts', import.meta.url)) } },
   test: {
     include: ['test/**/*.test.ts'],
-    // Sintetizar un stack con Lambdas empaquetadas por esbuild lleva unos segundos.
+    // Synthesizing a stack with functions bundled by esbuild takes a few seconds.
     testTimeout: 60_000,
-    // Una API obsoleta de aws-cdk-lib hace fallar el test, en lugar de solo avisar al sintetizar.
+    // A deprecated aws-cdk-lib API makes the test fail, instead of only warning on synthesis.
     env: { JSII_DEPRECATED: 'fail' },
     projects: [
       { extends: true, test: { name: 'default' } },

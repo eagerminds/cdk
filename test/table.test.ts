@@ -6,7 +6,7 @@ import { Table } from '../src/index.js';
 import { actions, testStack } from './helpers.js';
 
 describe('Table', () => {
-  it('crea una tabla bajo demanda PK/SK con recuperación, protección contra borrado y retención', () => {
+  it('creates an on-demand PK/SK table with recovery, deletion protection and retention', () => {
     const stack = testStack();
     new Table(stack, 'Table');
     const template = Template.fromStack(stack);
@@ -29,7 +29,7 @@ describe('Table', () => {
     });
   });
 
-  it('añade TTL, Streams con la imagen nueva e índices', () => {
+  it('adds TTL, Streams with the new image and indexes', () => {
     const stack = testStack();
     const table = new Table(stack, 'Table', {
       timeToLiveAttribute: 'expiresAt',
@@ -52,7 +52,7 @@ describe('Table', () => {
     expect(table.tableStreamArn).toBeDefined();
   });
 
-  it('se puede relajar la protección explícitamente (por ejemplo, en desarrollo)', () => {
+  it('the protection can be relaxed explicitly (for example, in development)', () => {
     const stack = testStack();
     new Table(stack, 'Table', { deletionProtection: false, pointInTimeRecovery: false, removalPolicy: RemovalPolicy.DESTROY });
     Template.fromStack(stack).hasResource('AWS::DynamoDB::GlobalTable', {
@@ -63,7 +63,7 @@ describe('Table', () => {
     });
   });
 
-  it('da lectura o lectura y escritura', () => {
+  it('grants read or read and write', () => {
     const stack = testStack();
     const table = new Table(stack, 'Table');
     const reader = new iam.Role(stack, 'Reader', { assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com') });
@@ -76,7 +76,7 @@ describe('Table', () => {
     expect(actions).not.toContain('dynamodb:PutItem');
   });
 
-  it('impide modificar o borrar los elementos con un prefijo protegido', () => {
+  it('prevents modifying or deleting the items with a protected prefix', () => {
     const stack = testStack();
     const table = new Table(stack, 'Table');
     const writer = new iam.Role(stack, 'Writer', { assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com') });
@@ -95,11 +95,11 @@ describe('Table', () => {
     });
   });
 
-  it('rechaza un prefijo protegido vacío y un periodo de recuperación fuera de rango', () => {
+  it('rejects an empty protected prefix and a recovery period out of range', () => {
     const stack = testStack();
     const table = new Table(stack, 'Table');
     const role = new iam.Role(stack, 'Role', { assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com') });
-    expect(() => table.protectPrefixes(role, [''])).toThrow(/no pueden estar vacíos/);
-    expect(() => new Table(stack, 'Other', { recoveryPeriodInDays: 40 })).toThrow(/va de 1 a 35/);
+    expect(() => table.protectPrefixes(role, [''])).toThrow(/cannot be empty/);
+    expect(() => new Table(stack, 'Other', { recoveryPeriodInDays: 40 })).toThrow(/goes from 1 to 35/);
   });
 });

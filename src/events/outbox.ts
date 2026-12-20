@@ -8,116 +8,140 @@ import * as sqs from 'aws-cdk-lib/aws-sqs';
 import * as sfn from 'aws-cdk-lib/aws-stepfunctions';
 import { Construct } from 'constructs';
 import type { Table } from '../data/table.js';
+import { catalog } from '../i18n/language.js';
 import { thresholdAlarm, type IHasAlarms } from '../monitoring/alarms.js';
 
-/** De dónde sale un campo del evento: un atributo de texto del elemento o un valor fijo. */
+const messages = catalog({
+  en: {
+    noStream: (path: string) => `${path}: the table needs Streams (\`stream: true\`).`,
+    batchSize: (path: string) => `${path}: \`batchSize\` goes from 1 to 10.`,
+    emptyPrefix: (path: string) => `${path}: \`prefix\` cannot be empty.`,
+    emptyAttribute: 'The name of an attribute cannot be empty.',
+    backtick: (name: string) => `The attribute "${name}" cannot contain backticks.`,
+    deadLetterAlarm: (path: string) => `Unpublished events in the dead-letter queue of ${path}`,
+    pipeFailuresAlarm: (path: string) => `Pipe failures in ${path}`,
+    publishFailuresAlarm: (path: string) => `Failures publishing events in ${path}`,
+  },
+  es: {
+    noStream: (path: string) => `${path}: la tabla necesita Streams (\`stream: true\`).`,
+    batchSize: (path: string) => `${path}: \`batchSize\` va de 1 a 10.`,
+    emptyPrefix: (path: string) => `${path}: \`prefix\` no puede estar vacío.`,
+    emptyAttribute: 'El nombre de un atributo no puede estar vacío.',
+    backtick: (name: string) => `El atributo "${name}" no puede llevar comillas invertidas.`,
+    deadLetterAlarm: (path: string) => `Eventos sin publicar en la cola de fallidos de ${path}`,
+    pipeFailuresAlarm: (path: string) => `Fallos del Pipe de ${path}`,
+    publishFailuresAlarm: (path: string) => `Fallos al publicar eventos en ${path}`,
+  },
+});
+
+/** Where an event field comes from: a string attribute of the item or a fixed value. */
 export class OutboxField {
-  /** El valor de un atributo de texto (`S`) del elemento. */
+  /** The value of a string attribute (`S`) of the item. */
   static attribute(name: string): OutboxField {
     return new OutboxField(`dynamodb.NewImage.${jsonataName(name)}.S`);
   }
 
-  /** Un valor fijo, el mismo para todos los eventos. */
+  /** A fixed value, the same for every event. */
   static value(text: string): OutboxField {
     return new OutboxField(JSON.stringify(text));
   }
 
   private constructor(
-    /** @internal Expresión JSONata sobre un registro del Stream. */
+    /** @internal JSONata expression over a Stream record. */
     readonly _expression: string,
   ) {}
 }
 
-/** De dónde sale el `detail` del evento. */
+/** Where the event's `detail` comes from. */
 export class OutboxDetail {
   /**
-   * Un atributo de texto con el JSON del `detail`, por ejemplo `{"meta": …, "data": …}`. El evento
-   * publicado lleva ese JSON como objeto, no como texto.
+   * A string attribute with the JSON of the `detail`, for example `{"meta": …, "data": …}`. The
+   * published event carries that JSON as an object, not as a string.
    */
   static jsonAttribute(name: string): OutboxDetail {
     return new OutboxDetail(`dynamodb.NewImage.${jsonataName(name)}.S`);
   }
 
-  /** Un objeto con atributos de texto del elemento: `{ orderId: 'id' }` da `{"orderId": <valor de id>}`. */
+  /** An object with string attributes of the item: `{ orderId: 'id' }` gives `{"orderId": <value of id>}`. */
   static fromAttributes(fields: Readonly<Record<string, string>>): OutboxDetail {
     const entries = Object.entries(fields).map(([key, attribute]) => `${JSON.stringify(key)}: dynamodb.NewImage.${jsonataName(attribute)}.S`);
     return new OutboxDetail(`$string({${entries.join(', ')}})`);
   }
 
   /**
-   * Una expresión JSONata sobre el registro del Stream (`dynamodb.NewImage…`) que da el `detail` como
-   * texto JSON.
+   * A JSONata expression over the Stream record (`dynamodb.NewImage…`) that gives the `detail` as a
+   * JSON string.
    */
   static jsonata(expression: string): OutboxDetail {
     return new OutboxDetail(expression);
   }
 
   private constructor(
-    /** @internal Expresión JSONata que da el texto JSON del `detail`. */
+    /** @internal JSONata expression that gives the JSON string of the `detail`. */
     readonly _expression: string,
   ) {}
 }
 
-/** Cómo se convierte un elemento de la bandeja en un evento. */
+/** How an outbox item is turned into an event. */
 export interface OutboxTemplate {
-  /** `source` del evento. Por defecto, el atributo `source`. */
+  /** The event's `source`. Default: the `source` attribute. */
   readonly source?: OutboxField;
-  /** `detail-type` del evento. Por defecto, el atributo `detailType`. */
+  /** The event's `detail-type`. Default: the `detailType` attribute. */
   readonly detailType?: OutboxField;
-  /** `detail` del evento. Por defecto, el JSON del atributo `detail`. */
+  /** The event's `detail`. Default: the JSON of the `detail` attribute. */
   readonly detail?: OutboxDetail;
 }
 
 export interface OutboxAlarmOptions {
-  /** Mensajes en la cola de fallidos para que salte. Por defecto, 1. */
+  /** Messages in the dead-letter queue that trigger it. Default: 1. */
   readonly deadLetterMessages?: number;
-  /** Ejecuciones fallidas del Pipe o de la publicación en 5 minutos. Por defecto, 1. */
+  /** Failed executions of the Pipe or of the publishing in 5 minutes. Default: 1. */
   readonly failures?: number;
 }
 
 export interface OutboxProps {
-  /** La tabla del servicio, con Streams activado (`stream: true`). */
+  /** The service's table, with Streams on (`stream: true`). */
   readonly table: Table | { readonly tableArn: string; readonly tableStreamArn?: string };
-  /** El bus en el que se publican los eventos. */
+  /** The bus the events are published on. */
   readonly bus: events.IEventBus;
-  /** Atributo de la clave de partición. Por defecto, `PK`. */
+  /** Partition key attribute. Default: `PK`. */
   readonly keyAttribute?: string;
-  /** Prefijo de la clave de los elementos de la bandeja. Por defecto, `OUTBOX#`. */
+  /** Key prefix of the outbox items. Default: `OUTBOX#`. */
   readonly prefix?: string;
   readonly template?: OutboxTemplate;
-  /** Registros por lote (1 a 10, lo que admite `PutEvents`). Por defecto, 10. */
+  /** Records per batch (1 to 10, what `PutEvents` accepts). Default: 10. */
   readonly batchSize?: number;
-  /** Reintentos de un lote antes de mandarlo a la cola de fallidos. Por defecto, 10. */
+  /** Retries of a batch before it is sent to the dead-letter queue. Default: 10. */
   readonly maximumRetryAttempts?: number;
   /**
-   * Desde dónde lee el Pipe al crearse. Por defecto, `TRIM_HORIZON` (lo más antiguo del Stream, hasta
-   * 24 horas): no se pierde ningún evento escrito mientras se recrea, a cambio de poder repetir alguno.
+   * Where the Pipe starts reading when created. Default: `TRIM_HORIZON` (the oldest in the Stream, up
+   * to 24 hours): no event written while it is recreated is lost, at the cost of maybe repeating some.
    */
   readonly startingPosition?: 'TRIM_HORIZON' | 'LATEST';
-  /** Retención de los registros del Pipe y de la publicación. Por defecto, un mes. */
+  /** Retention of the Pipe's and the publishing's logs. Default: one month. */
   readonly logRetention?: logs.RetentionDays;
-  /** Alarmas recomendadas: cola de fallidos y fallos al publicar. Por defecto, se crean. */
+  /** Recommended alarms: dead-letter queue and publishing failures. Default: created. */
   readonly alarms?: boolean | OutboxAlarmOptions;
 }
 
 /**
- * Bandeja de salida de eventos: publica en EventBridge lo que el servicio escribe en su tabla, en la
- * misma transacción que el cambio, sin código propio.
+ * An event outbox: publishes on EventBridge what the service writes to its table, in the same
+ * transaction as the change, without code of its own.
  *
- * Un EventBridge Pipe lee el Stream de la tabla, se queda con los elementos recién insertados cuya
- * clave empieza por el prefijo (`OUTBOX#`), y se los da a una máquina de Step Functions Express que
- * los publica con `PutEvents`. Así el `detail`, guardado como texto JSON, llega al bus como objeto
- * (un Pipe solo no sabe convertir un texto en objeto). Lo que no se puede publicar va a una cola de
- * fallidos, con alarma.
+ * An EventBridge Pipe reads the table's Stream, keeps the newly inserted items whose key starts with
+ * the prefix (`OUTBOX#`), and hands them to a Step Functions Express state machine that publishes them
+ * with `PutEvents`. So the `detail`, stored as a JSON string, reaches the bus as an object (a Pipe on
+ * its own cannot turn a string into an object). What cannot be published goes to a dead-letter queue,
+ * with an alarm.
  *
- * Formato por defecto de un elemento:
+ * Default format of an item:
  *
- * | Atributo | Valor |
+ * | Attribute | Value |
  * |---|---|
  * | `PK` / `SK` | `OUTBOX#{eventId}` / `EVENT` |
- * | `source` | Servicio que publica |
- * | `detailType` | Nombre del evento |
- * | `detail` | Texto JSON del `detail` |
+ * | `source` | The publishing service |
+ * | `detailType` | The event's name |
+ * | `detail` | JSON string of the `detail` |
  * | `expiresAt` | TTL |
  */
 export class Outbox extends Construct implements IHasAlarms {
@@ -129,13 +153,14 @@ export class Outbox extends Construct implements IHasAlarms {
 
   constructor(scope: Construct, id: string, props: OutboxProps) {
     super(scope, id);
+    const text = messages(this);
     const streamArn = props.table.tableStreamArn;
-    if (streamArn === undefined) throw new Error(`${this.node.path}: la tabla necesita Streams (\`stream: true\`).`);
+    if (streamArn === undefined) throw new Error(text.noStream(this.node.path));
     const batchSize = props.batchSize ?? 10;
-    if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 10) throw new Error(`${this.node.path}: \`batchSize\` va de 1 a 10.`);
+    if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 10) throw new Error(text.batchSize(this.node.path));
     const keyAttribute = props.keyAttribute ?? 'PK';
     const prefix = props.prefix ?? 'OUTBOX#';
-    if (prefix.length === 0) throw new Error(`${this.node.path}: \`prefix\` no puede estar vacío.`);
+    if (prefix.length === 0) throw new Error(text.emptyPrefix(this.node.path));
     const retention = props.logRetention ?? logs.RetentionDays.ONE_MONTH;
 
     this.publisher = new sfn.StateMachine(this, 'Publisher', {
@@ -161,7 +186,7 @@ export class Outbox extends Construct implements IHasAlarms {
       assumedBy: new iam.ServicePrincipal('pipes.amazonaws.com', {
         conditions: { StringEquals: { 'aws:SourceAccount': Stack.of(this).account } },
       }),
-      description: `Pipe de la bandeja de salida ${this.node.path}`,
+      description: `Pipe of the outbox ${this.node.path}`,
     });
     this.role.addToPolicy(
       new iam.PolicyStatement({
@@ -175,7 +200,7 @@ export class Outbox extends Construct implements IHasAlarms {
 
     this.pipe = new pipes.CfnPipe(this, 'Pipe', {
       roleArn: this.role.roleArn,
-      description: `Publica la bandeja de salida (${prefix}) en el bus`,
+      description: `Publishes the outbox (${prefix}) on the bus`,
       source: streamArn,
       sourceParameters: {
         dynamoDbStreamParameters: {
@@ -208,20 +233,20 @@ export class Outbox extends Construct implements IHasAlarms {
           this,
           'DeadLetterAlarm',
           this.deadLetterQueue.metricApproximateNumberOfMessagesVisible({ period, statistic: 'Maximum' }),
-          `Eventos sin publicar en la cola de fallidos de ${this.node.path}`,
+          text.deadLetterAlarm(this.node.path),
           { threshold: options.deadLetterMessages ?? 1 },
         ),
-        thresholdAlarm(this, 'PipeFailuresAlarm', this.metricPipe('ExecutionFailed', { period }), `Fallos del Pipe de ${this.node.path}`, {
+        thresholdAlarm(this, 'PipeFailuresAlarm', this.metricPipe('ExecutionFailed', { period }), text.pipeFailuresAlarm(this.node.path), {
           threshold: options.failures ?? 1,
         }),
-        thresholdAlarm(this, 'PublishFailuresAlarm', this.publisher.metricFailed({ period }), `Fallos al publicar eventos en ${this.node.path}`, {
+        thresholdAlarm(this, 'PublishFailuresAlarm', this.publisher.metricFailed({ period }), text.publishFailuresAlarm(this.node.path), {
           threshold: options.failures ?? 1,
         }),
       );
     }
   }
 
-  /** Una métrica del Pipe (`ExecutionFailed`, `ExecutionThrottled`, `Invocations`…). */
+  /** A Pipe metric (`ExecutionFailed`, `ExecutionThrottled`, `Invocations`…). */
   metricPipe(metricName: string, options: cloudwatch.MetricOptions = {}): cloudwatch.Metric {
     return new cloudwatch.Metric({
       namespace: 'AWS/EventBridge/Pipes',
@@ -233,19 +258,19 @@ export class Outbox extends Construct implements IHasAlarms {
   }
 }
 
-/** Filtro del Pipe: elementos insertados cuya clave de partición empieza por el prefijo. */
+/** The Pipe's filter: inserted items whose partition key starts with the prefix. */
 export function outboxFilter(keyAttribute: string, prefix: string): Record<string, unknown> {
   return { eventName: ['INSERT'], dynamodb: { Keys: { [keyAttribute]: { S: [{ prefix }] } } } };
 }
 
 /**
- * Máquina de estados (JSONata) que publica un lote de registros del Stream con una sola llamada a
- * `PutEvents`, y falla si EventBridge rechaza alguno: el Pipe reintenta el lote (partiéndolo en dos)
- * y, al agotar los reintentos, lo manda a la cola de fallidos.
+ * State machine (JSONata) that publishes a batch of Stream records with a single `PutEvents` call, and
+ * fails if EventBridge rejects any: the Pipe retries the batch (splitting it in two) and, when the
+ * retries run out, sends it to the dead-letter queue.
  */
 export function publisherDefinition(busArn: string, template: OutboxTemplate): Record<string, unknown> {
   return {
-    Comment: 'Publica en EventBridge los eventos de la bandeja de salida',
+    Comment: 'Publishes the outbox events on EventBridge',
     QueryLanguage: 'JSONata',
     StartAt: 'Publish',
     States: {
@@ -263,14 +288,14 @@ export function publisherDefinition(busArn: string, template: OutboxTemplate): R
       Failed: {
         Type: 'Fail',
         Error: 'PutEventsFailed',
-        Cause: 'EventBridge no aceptó todos los eventos del lote',
+        Cause: 'EventBridge did not accept every event in the batch',
       },
       Published: { Type: 'Succeed' },
     },
   };
 }
 
-/** Expresión JSONata que convierte los registros del Stream (`$states.input`) en las entradas de `PutEvents`. */
+/** JSONata expression that turns the Stream records (`$states.input`) into `PutEvents` entries. */
 export function entriesExpression(busArn: string, template: OutboxTemplate): string {
   const source = (template.source ?? OutboxField.attribute('source'))._expression;
   const detailType = (template.detailType ?? OutboxField.attribute('detailType'))._expression;
@@ -281,9 +306,9 @@ export function entriesExpression(busArn: string, template: OutboxTemplate): str
   );
 }
 
-/** Nombre de un atributo en una ruta JSONata: entre comillas invertidas si no es un identificador simple. */
+/** An attribute's name in a JSONata path: between backticks if it is not a simple identifier. */
 function jsonataName(name: string): string {
-  if (name.length === 0) throw new Error('El nombre de un atributo no puede estar vacío.');
-  if (name.includes('`')) throw new Error(`El atributo "${name}" no puede llevar comillas invertidas.`);
+  if (name.length === 0) throw new Error(messages().emptyAttribute);
+  if (name.includes('`')) throw new Error(messages().backtick(name));
   return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : `\`${name}\``;
 }

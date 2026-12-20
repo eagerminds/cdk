@@ -5,52 +5,52 @@ import { describe, expect, it } from 'vitest';
 import { exampleApp } from './example-app.js';
 
 /**
- * Lo que las reglas de AWS Solutions (cdk-nag) señalan y la librería hace a propósito, con su motivo.
- * Cada excepción va en el constructo que la causa, para que la misma regla en otro sitio sí falle.
+ * What the AWS Solutions rules (cdk-nag) flag and the library does on purpose, with its reason.
+ * Each exception goes on the construct that causes it, so the same rule elsewhere still fails.
  */
 const ACKNOWLEDGED: readonly { readonly path: RegExp; readonly id: string; readonly reason: string }[] = [
-  { path: /^Core\/(Exports|AccountSite|Trail)\/Bucket$/, id: 'AwsSolutions-S1', reason: 'Los registros de acceso de S3 necesitan un bucket de registros del proyecto; CloudTrail ya registra la administración.' },
-  { path: /^Core\/People\/UserPool$/, id: 'AwsSolutions-COG1', reason: '12 caracteres con mayúsculas, minúsculas y números, sin símbolos obligatorios: NIST SP 800-63B desaconseja las reglas de composición.' },
-  { path: /^Core\/People\/UserPool$/, id: 'AwsSolutions-COG2', reason: 'En la variante de personas el segundo factor es opcional; en la de administradores, obligatorio.' },
-  { path: /^Core\/People\/UserPool$/, id: 'AwsSolutions-COG8', reason: 'Plan Essentials: la protección contra amenazas del plan Plus la decide cada proyecto.' },
-  { path: /\/(Handler|Consumer|Publisher)\/Role$/, id: 'AwsSolutions-IAM5[Resource::*]', reason: 'X-Ray (xray:PutTraceSegments) y la entrega de registros de Step Functions solo admiten Resource *.' },
-  { path: /^Permisos\/Events\/Consumer\/Role$/, id: 'AwsSolutions-IAM5[Resource::<ExportsBucket54D5CE64.Arn>/exports/*/permisos.json]', reason: 'Cada servicio escribe solo su fichero de cada exportación.' },
-  { path: /^Permisos\/Api\/Route/, id: 'AwsSolutions-APIG4', reason: 'El servicio comprueba los tokens; ApiService admite un autorizador de API Gateway (authorizer).' },
-  { path: /^Permisos\/Outbox\/Publisher$/, id: 'AwsSolutions-SF1', reason: 'La bandeja de salida registra los errores: registrar todo duplicaría cada evento publicado en CloudWatch Logs.' },
-  { path: /^Permisos\/Outbox\/DeadLetterQueue$/, id: 'AwsSolutions-SQS3', reason: 'Es la cola de fallidos del Pipe (DeadLetterConfig), que la regla no reconoce.' },
-  { path: /^Web\/Account\/Distribution$/, id: 'AwsSolutions-CFR1', reason: 'Las restricciones geográficas las decide cada proyecto.' },
-  { path: /^Web\/Account\/Distribution$/, id: 'AwsSolutions-CFR2', reason: 'WAF lo decide cada proyecto (cuesta por distribución).' },
-  { path: /^Web\/Account\/Distribution$/, id: 'AwsSolutions-CFR3', reason: 'Los registros de acceso necesitan un bucket del proyecto: StaticSite los activa con logBucket.' },
-  { path: /^Web\/Custom::CDKBucketDeployment/, id: 'AwsSolutions-IAM4', reason: 'La Lambda de BucketDeployment es de aws-cdk-lib.' },
-  { path: /^Web\/Custom::CDKBucketDeployment/, id: 'AwsSolutions-IAM5', reason: 'La Lambda de BucketDeployment es de aws-cdk-lib.' },
-  { path: /^Web\/Custom::CDKBucketDeployment/, id: 'AwsSolutions-L1', reason: 'La Lambda de BucketDeployment es de aws-cdk-lib, que elige su runtime.' },
+  { path: /^Core\/(Exports|AccountSite|Trail)\/Bucket$/, id: 'AwsSolutions-S1', reason: 'S3 access logs need a project log bucket; CloudTrail already records administration.' },
+  { path: /^Core\/People\/UserPool$/, id: 'AwsSolutions-COG1', reason: '12 characters with uppercase, lowercase and digits, no required symbols: NIST SP 800-63B advises against composition rules.' },
+  { path: /^Core\/People\/UserPool$/, id: 'AwsSolutions-COG2', reason: 'In the people variant the second factor is optional; in the administrators one, required.' },
+  { path: /^Core\/People\/UserPool$/, id: 'AwsSolutions-COG8', reason: 'Essentials plan: each project decides on the threat protection of the Plus plan.' },
+  { path: /\/(Handler|Consumer|Publisher)\/Role$/, id: 'AwsSolutions-IAM5[Resource::*]', reason: 'X-Ray (xray:PutTraceSegments) and Step Functions log delivery only accept Resource *.' },
+  { path: /^Entitlements\/Events\/Consumer\/Role$/, id: 'AwsSolutions-IAM5[Resource::<ExportsBucket54D5CE64.Arn>/exports/*/entitlements.json]', reason: 'Each service only writes its own file of each export.' },
+  { path: /^Entitlements\/Api\/Route/, id: 'AwsSolutions-APIG4', reason: 'The service checks the tokens; ApiService accepts an API Gateway authorizer (authorizer).' },
+  { path: /^Entitlements\/Outbox\/Publisher$/, id: 'AwsSolutions-SF1', reason: 'The outbox logs errors: logging everything would duplicate every published event in CloudWatch Logs.' },
+  { path: /^Entitlements\/Outbox\/DeadLetterQueue$/, id: 'AwsSolutions-SQS3', reason: 'It is the Pipe dead-letter queue (DeadLetterConfig), which the rule does not recognize.' },
+  { path: /^Web\/Account\/Distribution$/, id: 'AwsSolutions-CFR1', reason: 'Each project decides on geographic restrictions.' },
+  { path: /^Web\/Account\/Distribution$/, id: 'AwsSolutions-CFR2', reason: 'Each project decides on WAF (it costs per distribution).' },
+  { path: /^Web\/Account\/Distribution$/, id: 'AwsSolutions-CFR3', reason: 'Access logs need a project bucket: StaticSite turns them on with logBucket.' },
+  { path: /^Web\/Custom::CDKBucketDeployment/, id: 'AwsSolutions-IAM4', reason: 'The BucketDeployment function belongs to aws-cdk-lib.' },
+  { path: /^Web\/Custom::CDKBucketDeployment/, id: 'AwsSolutions-IAM5', reason: 'The BucketDeployment function belongs to aws-cdk-lib.' },
+  { path: /^Web\/Custom::CDKBucketDeployment/, id: 'AwsSolutions-L1', reason: 'The BucketDeployment function belongs to aws-cdk-lib, which picks its runtime.' },
 ];
 
 function acknowledge(root: IConstruct): void {
   for (const { path, id, reason } of ACKNOWLEDGED) {
     const constructs = root.node.findAll().filter((construct) => path.test(construct.node.path));
-    if (constructs.length === 0) throw new Error(`Ningún constructo en ${path} para ${id}: quita la excepción.`);
+    if (constructs.length === 0) throw new Error(`No construct at ${path} for ${id}: remove the exception.`);
     for (const construct of constructs) Validations.of(construct).acknowledge({ id, reason });
   }
 }
 
-describe('una aplicación con todos los constructos', () => {
-  it('genera los stacks sin referencias circulares: los servicios y las webs apuntan al de estado, y nunca al revés', () => {
+describe('an application with every construct', () => {
+  it('synthesizes the stacks without circular references: services and websites point to the stateful one, never the other way round', () => {
     const { app, stacks } = exampleApp();
-    const [core, permisos, cuentas, web] = stacks;
+    const [core, entitlements, accounts, web] = stacks;
     expect(() => app.synth()).not.toThrow();
-    for (const stack of [permisos, cuentas, web]) {
+    for (const stack of [entitlements, accounts, web]) {
       expect(stack?.dependencies).toContain(core);
       expect(core?.dependencies).not.toContain(stack);
     }
   });
 
-  it('cumple las reglas de AWS Solutions de cdk-nag, salvo las excepciones justificadas', () => {
+  it('passes the cdk-nag AWS Solutions rules, except the justified exceptions', () => {
     const { app } = exampleApp();
     acknowledge(app);
     const report = new AwsSolutionsChecks(app).validateScope(app);
     const findings = report.violations.flatMap((violation) =>
-      violation.violatingResources.map((resource) => `${violation.ruleName} en ${(resource as { constructPath?: string }).constructPath ?? resource.resourceLogicalId}`),
+      violation.violatingResources.map((resource) => `${violation.ruleName} at ${(resource as { constructPath?: string }).constructPath ?? resource.resourceLogicalId}`),
     );
     expect(findings).toEqual([]);
   });

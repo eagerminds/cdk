@@ -1,7 +1,7 @@
 {
   "name": "@eager-minds/cdk",
   "version": "0.1.0",
-  "description": "Constructos de AWS CDK seguros por defecto: servicios con su API desde el contrato OpenAPI, tablas, colas, bandeja de salida de eventos, suscripciones desde el contrato de eventos, AppConfig, claves de firma, correo, inicio de sesión, webs estáticas y alarmas.",
+  "description": "AWS CDK constructs that are secure by default: services with their API from the OpenAPI contract, tables, queues, an event outbox, subscriptions from the event contract, AppConfig, signing keys, mail, sign-in, static websites and alarms.",
   "keywords": [
     "aws",
     "aws-cdk",
@@ -37,6 +37,7 @@
     "src",
     "template",
     "README.md",
+    "README.es.md",
     "CHANGELOG.md",
     "LICENSE",
     "NOTICE"

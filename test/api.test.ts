@@ -15,7 +15,7 @@ import { fixture, handlerEntry, testStack } from './helpers.js';
 const contract = fixture('openapi.yaml');
 
 describe('HttpApi', () => {
-  it('crea el API con su etapa, límites, registros de acceso en JSON y la alarma de 5xx', () => {
+  it('creates the API with its stage, limits, JSON access logs and the 5xx alarm', () => {
     const stack = testStack();
     new HttpApi(stack, 'Api', { throttle: { rateLimit: 10, burstLimit: 20 } });
     const template = Template.fromStack(stack);
@@ -27,14 +27,14 @@ describe('HttpApi', () => {
       AccessLogSettings: { Format: Match.stringLikeRegexp('"routeKey":"\\$context.routeKey"') },
     });
     const format = Object.values(template.findResources('AWS::ApiGatewayV2::Stage'))[0]?.Properties.AccessLogSettings.Format as string;
-    // Con valores de ejemplo en lugar de las variables, es JSON con números donde hacen falta.
+    // With sample values instead of the variables, it is JSON with numbers where they are needed.
     const sample = JSON.parse(format.replace(/\$context\.status|\$context\.responseLatency/g, '1').replace(/\$context\.[A-Za-z.]+/g, 'x'));
     expect(sample.status).toBe(1);
     expect(sample.responseLatency).toBe(1);
     template.hasResourceProperties('AWS::CloudWatch::Alarm', { MetricName: '5xx', Namespace: 'AWS/ApiGateway', Threshold: 5 });
   });
 
-  it('publica en su dominio con el mapeo de la versión, un certificado validado por DNS y el alias', () => {
+  it('publishes on its domain with the version mapping, a DNS-validated certificate and the alias', () => {
     const stack = testStack();
     const zone = route53.HostedZone.fromHostedZoneAttributes(stack, 'Zone', { hostedZoneId: 'Z123', zoneName: 'example.com' });
     const api = new HttpApi(stack, 'Api', { domain: { domainName: 'api.example.com', hostedZone: zone } });
@@ -52,14 +52,14 @@ describe('HttpApi', () => {
     expect(api.origin).toBe('https://api.example.com');
   });
 
-  it('sin dominio propio, la dirección y el origen son los de execute-api', () => {
+  it('without a custom domain, the URL and the origin are execute-api ones', () => {
     const stack = testStack();
     const api = new HttpApi(stack, 'Api');
     expect(stack.resolve(api.url)).toEqual(stack.resolve(api.api.apiEndpoint));
     expect(stack.resolve(api.origin)).toEqual(stack.resolve(api.api.apiEndpoint));
   });
 
-  it('configura CORS solo con los orígenes indicados', () => {
+  it('configures CORS only with the given origins', () => {
     const stack = testStack();
     new HttpApi(stack, 'Api', { cors: { origins: ['https://app.example.com'], allowHeaders: ['authorization', 'content-type', 'idempotency-key'] } });
     Template.fromStack(stack).hasResourceProperties('AWS::ApiGatewayV2::Api', {
@@ -67,7 +67,7 @@ describe('HttpApi', () => {
     });
   });
 
-  it('añade a CORS orígenes que se conocen después, como el de una web del mismo stack', () => {
+  it('adds origins known later to CORS, like that of a website in the same stack', () => {
     const empty = testStack();
     new HttpApi(empty, 'Api');
     Template.fromStack(empty).hasResourceProperties('AWS::ApiGatewayV2::Api', { CorsConfiguration: Match.absent() });
@@ -84,19 +84,19 @@ describe('HttpApi', () => {
         MaxAge: 3600,
       },
     });
-    expect(() => api.allowOrigins('*')).toThrow(/CORS con "\*"/);
-    expect(() => api.allowOrigins(' ')).toThrow(/no puede estar vacío/);
+    expect(() => api.allowOrigins('*')).toThrow(/CORS with "\*"/);
+    expect(() => api.allowOrigins(' ')).toThrow(/cannot be empty/);
   });
 
-  it('rechaza CORS abierto a todos', () => {
-    expect(() => new HttpApi(testStack(), 'Api', { cors: { origins: ['*'] } })).toThrow(/CORS con "\*"/);
+  it('rejects CORS open to everyone', () => {
+    expect(() => new HttpApi(testStack(), 'Api', { cors: { origins: ['*'] } })).toThrow(/CORS with "\*"/);
   });
 
-  it('un dominio sin certificado ni zona es un error', () => {
-    expect(() => new HttpApi(testStack(), 'Api', { domain: { domainName: 'api.example.com' } })).toThrow(/necesita `certificate` o `hostedZone`/);
+  it('a domain without a certificate or a zone is an error', () => {
+    expect(() => new HttpApi(testStack(), 'Api', { domain: { domainName: 'api.example.com' } })).toThrow(/needs `certificate`, or `hostedZone`/);
   });
 
-  it('usa un certificado dado y sin prefijo de versión si se pide', () => {
+  it('uses a given certificate and no version prefix if asked to', () => {
     const stack = testStack();
     const certificate = acm.Certificate.fromCertificateArn(stack, 'Cert', 'arn:aws:acm:eu-west-1:123456789012:certificate/abc');
     const api = new HttpApi(stack, 'Api', { domain: { domainName: 'api.example.com', certificate }, basePath: '' });
@@ -106,10 +106,10 @@ describe('HttpApi', () => {
 });
 
 describe('ApiService', () => {
-  it('crea una ruta por cada operación de sus tags, con una sola integración y un solo permiso', () => {
+  it('creates a route for every operation of its tags, with a single integration and a single permission', () => {
     const stack = testStack();
     const api = new HttpApi(stack, 'Api');
-    const service = new ApiService(stack, 'Permisos', { api, contract, tags: ['Permisos'], entry: handlerEntry });
+    const service = new ApiService(stack, 'Entitlements', { api, contract, tags: ['Entitlements'], entry: handlerEntry });
     const template = Template.fromStack(stack);
 
     expect(service.operations).toHaveLength(3);
@@ -120,13 +120,13 @@ describe('ApiService', () => {
     template.resourceCountIs('AWS::ApiGatewayV2::Integration', 1);
     template.hasResourceProperties('AWS::ApiGatewayV2::Integration', { IntegrationType: 'AWS_PROXY', PayloadFormatVersion: '2.0' });
     template.resourceCountIs('AWS::Lambda::Permission', 1);
-    expect(api.routes.get('GET /entitlements')).toBe('Test/Permisos');
+    expect(api.routes.get('GET /entitlements')).toBe('Test/Entitlements');
   });
 
-  it('la Lambda es Node 26 en arm64, con registros en JSON, trazas y un rol que solo escribe sus registros', () => {
+  it('the function is Node 26 on arm64, with JSON logs, traces and a role that only writes its logs', () => {
     const stack = testStack();
     const api = new HttpApi(stack, 'Api');
-    new ApiService(stack, 'Permisos', { api, contract, tags: ['Permisos'], entry: handlerEntry, environment: { TABLE_NAME: 'tabla' } });
+    new ApiService(stack, 'Entitlements', { api, contract, tags: ['Entitlements'], entry: handlerEntry, environment: { TABLE_NAME: 'tabla' } });
     const template = Template.fromStack(stack);
 
     template.hasResourceProperties('AWS::Lambda::Function', {
@@ -149,62 +149,62 @@ describe('ApiService', () => {
     template.hasResourceProperties('AWS::Logs::LogGroup', { RetentionInDays: 30 });
   });
 
-  it('falla si otro servicio ya atiende una de sus rutas', () => {
+  it('fails if another service already handles one of its routes', () => {
     const stack = testStack();
     const api = new HttpApi(stack, 'Api');
-    new ApiService(stack, 'Permisos', { api, contract, tags: ['Permisos'], entry: handlerEntry });
-    expect(() => new ApiService(stack, 'Otro', { api, contract, tags: ['Permisos'], entry: handlerEntry })).toThrow(
-      /"GET \/entitlements" ya la atiende Test\/Permisos/,
+    new ApiService(stack, 'Entitlements', { api, contract, tags: ['Entitlements'], entry: handlerEntry });
+    expect(() => new ApiService(stack, 'Other', { api, contract, tags: ['Entitlements'], entry: handlerEntry })).toThrow(
+      /"GET \/entitlements" is already handled by Test\/Entitlements/,
     );
   });
 
-  it('las rutas pueden ir en el stack del servicio, separado del del API', () => {
+  it('the routes can go in the service stack, separate from the API one', () => {
     const app = new App({ context: { 'aws:cdk:bundling-stacks': [] } });
     const core = testStack({ app, id: 'Core' });
     const serviceStack = testStack({ app, id: 'Service' });
     const api = new HttpApi(core, 'Api');
-    new ApiService(serviceStack, 'Permisos', { api, contract, tags: ['Permisos'], entry: handlerEntry });
+    new ApiService(serviceStack, 'Entitlements', { api, contract, tags: ['Entitlements'], entry: handlerEntry });
     Template.fromStack(serviceStack).resourceCountIs('AWS::ApiGatewayV2::Route', 3);
     Template.fromStack(core).resourceCountIs('AWS::ApiGatewayV2::Route', 0);
     expect(serviceStack.dependencies).toContain(core);
     expect(core.dependencies).not.toContain(serviceStack);
   });
 
-  it('falla si el contrato no tiene operaciones con sus tags', () => {
+  it('fails if the contract has no operations with its tags', () => {
     const stack = testStack();
-    expect(() => new ApiService(stack, 'Nada', { api: new HttpApi(stack, 'Api'), contract, tags: ['Uso'], entry: handlerEntry })).toThrow(
-      /no tiene operaciones con los tags Uso/,
+    expect(() => new ApiService(stack, 'Nothing', { api: new HttpApi(stack, 'Api'), contract, tags: ['Usage'], entry: handlerEntry })).toThrow(
+      /has no operations with the tags Usage/,
     );
   });
 
-  it('pone el autorizador solo en las operaciones que piden autenticación', () => {
+  it('puts the authorizer only on the operations that ask for authentication', () => {
     const stack = testStack();
     const api = new HttpApi(stack, 'Api');
     const authorizer = new authorizers.HttpJwtAuthorizer('Jwt', 'https://issuer.example.com', { jwtAudience: ['client'] });
-    new ApiService(stack, 'Cuentas', { api, contract, tags: ['Cuentas'], entry: handlerEntry, authorizer });
+    new ApiService(stack, 'Accounts', { api, contract, tags: ['Accounts'], entry: handlerEntry, authorizer });
     const template = Template.fromStack(stack);
     template.hasResourceProperties('AWS::ApiGatewayV2::Route', { RouteKey: 'GET /me', AuthorizationType: 'JWT' });
     template.hasResourceProperties('AWS::ApiGatewayV2::Route', { RouteKey: 'GET /products', AuthorizationType: 'NONE' });
   });
 
-  it('con concurrencia aprovisionada, el API invoca el alias', () => {
+  it('with provisioned concurrency, the API invokes the alias', () => {
     const stack = testStack();
     const api = new HttpApi(stack, 'Api');
-    new ApiService(stack, 'Permisos', { api, contract, tags: ['Permisos'], entry: handlerEntry, reservedConcurrency: 5, provisionedConcurrency: 2 });
+    new ApiService(stack, 'Entitlements', { api, contract, tags: ['Entitlements'], entry: handlerEntry, reservedConcurrency: 5, provisionedConcurrency: 2 });
     const template = Template.fromStack(stack);
     template.hasResourceProperties('AWS::Lambda::Function', { ReservedConcurrentExecutions: 5 });
     template.hasResourceProperties('AWS::Lambda::Alias', { Name: 'live', ProvisionedConcurrencyConfig: { ProvisionedConcurrentExecutions: 2 } });
     const integration = Object.values(template.findResources('AWS::ApiGatewayV2::Integration'))[0];
-    expect(JSON.stringify(integration?.Properties.IntegrationUri)).toContain('PermisosHandlerLive');
+    expect(JSON.stringify(integration?.Properties.IntegrationUri)).toContain('EntitlementsHandlerLive');
   });
 
-  it('añade las capas de AppConfig y OpenTelemetry con sus variables', () => {
+  it('adds the AppConfig and OpenTelemetry layers with their variables', () => {
     const stack = testStack();
     const api = new HttpApi(stack, 'Api');
-    new ApiService(stack, 'Permisos', {
+    new ApiService(stack, 'Entitlements', {
       api,
       contract,
-      tags: ['Permisos'],
+      tags: ['Entitlements'],
       entry: handlerEntry,
       appConfig: { layerArn: 'arn:aws:lambda:eu-west-1:434848589818:layer:AWS-AppConfig-Extension-Arm64:1', prefetch: ['/applications/a/environments/e/configurations/p'] },
       openTelemetry: { layerArn: 'arn:aws:lambda:eu-west-1:615299751070:layer:AWSOpenTelemetryDistroJs:1' },
@@ -224,13 +224,13 @@ describe('ApiService', () => {
     });
   });
 
-  it('crea alarmas de errores, peticiones limitadas y duración, y de latencia por ruta con un filtro de los registros', () => {
+  it('creates error, throttle and duration alarms, and per-route latency alarms with a log filter', () => {
     const stack = testStack();
     const api = new HttpApi(stack, 'Api');
-    const service = new ApiService(stack, 'Permisos', {
+    const service = new ApiService(stack, 'Entitlements', {
       api,
       contract,
-      tags: ['Permisos'],
+      tags: ['Entitlements'],
       entry: handlerEntry,
       timeout: Duration.seconds(5),
       routeLatencyAlarms: { getEntitlements: Duration.millis(200) },
@@ -253,26 +253,26 @@ describe('ApiService', () => {
     expect(service.alarms).toHaveLength(4);
   });
 
-  it('falla con una alarma de latencia de una operación que no es suya', () => {
+  it('fails with a latency alarm for an operation that is not its own', () => {
     const stack = testStack();
     expect(
       () =>
-        new ApiService(stack, 'Permisos', {
+        new ApiService(stack, 'Entitlements', {
           api: new HttpApi(stack, 'Api'),
           contract,
-          tags: ['Permisos'],
+          tags: ['Entitlements'],
           entry: handlerEntry,
           routeLatencyAlarms: { getMe: Duration.millis(200) },
         }),
-    ).toThrow(/"getMe" no es una operación del servicio/);
+    ).toThrow(/"getMe" is not an operation of the service/);
   });
 
-  it('empaqueta la Lambda con esbuild en ESM', () => {
+  it('bundles the function with esbuild as ESM', () => {
     const outdir = mkdtempSync(join(tmpdir(), 'eagerminds-cdk-bundling-'));
     try {
       const app = new App({ outdir });
       const stack = testStack({ app, id: 'Bundled' });
-      new ApiService(stack, 'Permisos', { api: new HttpApi(stack, 'Api'), contract, tags: ['Permisos'], entry: handlerEntry });
+      new ApiService(stack, 'Entitlements', { api: new HttpApi(stack, 'Api'), contract, tags: ['Entitlements'], entry: handlerEntry });
       const assembly = app.synth();
       const assets = readdirSync(assembly.directory).filter((name) => name.startsWith('asset.'));
       expect(assets.some((asset) => existsSync(join(assembly.directory, asset, 'index.mjs')))).toBe(true);
@@ -281,16 +281,16 @@ describe('ApiService', () => {
     }
   });
 
-  it('acepta código ya construido en lugar de una entrada', () => {
+  it('accepts already-built code instead of an entry', () => {
     const stack = testStack();
     const api = new HttpApi(stack, 'Api');
-    new ApiService(stack, 'Permisos', { api, contract, tags: ['Permisos'], code: lambda.Code.fromInline('export const handler = async () => ({});'), handler: 'index.handler' });
+    new ApiService(stack, 'Entitlements', { api, contract, tags: ['Entitlements'], code: lambda.Code.fromInline('export const handler = async () => ({});'), handler: 'index.handler' });
     Template.fromStack(stack).hasResourceProperties('AWS::Lambda::Function', { Handler: 'index.handler', Runtime: 'nodejs26.x' });
   });
 
-  it('exige `entry` o `code`, uno de los dos', () => {
+  it('requires `entry` or `code`, one of the two', () => {
     const stack = testStack();
     const api = new HttpApi(stack, 'Api');
-    expect(() => new ApiService(stack, 'Sin', { api, contract, tags: ['Permisos'] })).toThrow(/indica `entry`/);
+    expect(() => new ApiService(stack, 'Neither', { api, contract, tags: ['Entitlements'] })).toThrow(/give `entry`/);
   });
 });

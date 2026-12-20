@@ -3,82 +3,103 @@ import * as events from 'aws-cdk-lib/aws-events';
 import * as targets from 'aws-cdk-lib/aws-events-targets';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
 import { Construct } from 'constructs';
+import { catalog } from '../i18n/language.js';
 import { readSubscriptions, receivedEvents, type SubscriptionsDocument } from './subscriptions.js';
 
-/** Un bus de otra cuenta que recibe parte de los eventos. */
+const messages = catalog({
+  en: {
+    emptyField: (path: string) => `${path}: \`field\` cannot be empty.`,
+    noEvents: (path: string) => `${path}: there are no events to forward.`,
+    noAccount: (destination: string, environment: string) => `${destination} has no account in the ${environment} environment: it receives no events.`,
+    destinationAccount: (path: string, destination: string, environment: string, account: string) =>
+      `${path}: the account of ${destination} in ${environment} is not valid: "${account}".`,
+    account: (path: string, account: string) => `${path}: the account is not valid: "${account}".`,
+  },
+  es: {
+    emptyField: (path: string) => `${path}: \`field\` no puede estar vacío.`,
+    noEvents: (path: string) => `${path}: no hay eventos que reenviar.`,
+    noAccount: (destination: string, environment: string) => `${destination} no tiene cuenta en el entorno ${environment}: no recibe eventos.`,
+    destinationAccount: (path: string, destination: string, environment: string, account: string) =>
+      `${path}: la cuenta de ${destination} en ${environment} no es válida: "${account}".`,
+    account: (path: string, account: string) => `${path}: la cuenta no es válida: "${account}".`,
+  },
+});
+
+/** A bus in another account that receives part of the events. */
 export interface ForwardingDestination {
-  /** Nombre del destino, por ejemplo el producto (`tienda`). */
+  /** The destination's name, for example the product (`shop`). */
   readonly id: string;
-  /** Cuenta de AWS del destino en cada entorno, por ejemplo `{ dev: '111…', prod: '333…' }`. */
+  /** The destination's AWS account in each environment, for example `{ dev: '111…', prod: '333…' }`. */
   readonly accounts: Readonly<Record<string, string>>;
-  /** Bus del destino. Por defecto, `default`. */
+  /** The destination's bus. Default: `default`. */
   readonly busName?: string;
-  /** Región del bus. Por defecto, la del stack. */
+  /** The bus's region. Default: the stack's. */
   readonly region?: string;
   /**
-   * Valores que tiene que tener el campo del evento ({@link EventForwardingProps.field}). Si el campo
-   * es una lista, basta con que contenga uno. Por defecto, `[id]`.
+   * Values the event field ({@link EventForwardingProps.field}) must have. If the field is a list, it
+   * is enough that it contains one. Default: `[id]`.
    */
   readonly values?: readonly string[];
 }
 
 export interface EventForwardingProps {
-  /** El bus del que salen los eventos. */
+  /** The bus the events come from. */
   readonly bus: events.IEventBus;
-  /** El entorno de este despliegue: cada destino recibe solo en su cuenta del mismo entorno. */
+  /** The environment of this deployment: each destination only receives in its account of the same environment. */
   readonly environment: string;
   readonly destinations: readonly ForwardingDestination[];
   /**
-   * Campo del `detail` por el que se filtra, con puntos para bajar de nivel. En EagerMinds,
-   * `meta.productIds`: los productos a los que afecta el evento.
+   * The `detail` field to filter by, with dots to go down a level. For example, `meta.productIds`:
+   * the products the event affects.
    */
   readonly field: string;
-  /** Eventos (`detail-type`) que se reenvían. Por defecto, los que recibe `subscriptions.application`. */
+  /** Events (`detail-type`) that are forwarded. Default: those `subscriptions.application` receives. */
   readonly events?: readonly string[];
-  /** Saca los eventos (y sus `source`) de lo que recibe una aplicación en el contrato de eventos. */
+  /** Takes the events (and their `source`) from what an application receives in the event contract. */
   readonly subscriptions?: {
     readonly document: string | SubscriptionsDocument;
     readonly application: string;
-    /** `source` de cada aplicación. Por defecto, su nombre. */
+    /** Each application's `source`. Default: its name. */
     readonly source?: (application: string) => string;
   };
-  /** Cola para los eventos que no se consiguen entregar al bus de destino. */
+  /** Queue for the events that cannot be delivered to the destination bus. */
   readonly deadLetterQueue?: sqs.IQueue;
 }
 
 /**
- * Reenvía eventos a buses de otras cuentas, filtrados por un campo del evento, y solo entre entornos
- * equivalentes: con `environment: 'dev'`, cada destino recibe en su cuenta `dev` y nunca en otra. Un
- * destino sin cuenta para el entorno no recibe nada.
+ * Forwards events to buses in other accounts, filtered by an event field, and only between equivalent
+ * environments: with `environment: 'dev'`, each destination receives in its `dev` account and never in
+ * another. A destination without an account for the environment receives nothing.
  *
- * El bus de destino tiene que aceptar los eventos de esta cuenta ({@link AcceptEventsFrom}).
+ * The destination bus must accept the events of this account ({@link AcceptEventsFrom}).
  */
 export class EventForwarding extends Construct {
   readonly rules: events.Rule[] = [];
 
   constructor(scope: Construct, id: string, props: EventForwardingProps) {
     super(scope, id);
+    const text = messages(this);
     const path = props.field.split('.').filter((part) => part.length > 0);
-    if (path.length === 0) throw new Error(`${this.node.path}: \`field\` no puede estar vacío.`);
+    if (path.length === 0) throw new Error(text.emptyField(this.node.path));
 
     let detailTypes = props.events;
     let sources: string[] | undefined;
     if (props.subscriptions !== undefined) {
-      const received = receivedEvents(readSubscriptions(props.subscriptions.document), props.subscriptions.application, props.events);
+      const received = receivedEvents(readSubscriptions(props.subscriptions.document, this), props.subscriptions.application, props.events, this);
       const source = props.subscriptions.source ?? ((application: string) => application);
       detailTypes = received.map((event) => event.event);
       sources = [...new Set(received.map((event) => source(event.from)))];
     }
-    if (detailTypes !== undefined && detailTypes.length === 0) throw new Error(`${this.node.path}: no hay eventos que reenviar.`);
+    if (detailTypes !== undefined && detailTypes.length === 0) throw new Error(text.noEvents(this.node.path));
 
     const stack = Stack.of(this);
     for (const destination of props.destinations) {
       const account = destination.accounts[props.environment];
       if (account === undefined) {
-        Annotations.of(this).addInfo(`${destination.id} no tiene cuenta en el entorno ${props.environment}: no recibe eventos.`);
+        Annotations.of(this).addInfo(text.noAccount(destination.id, props.environment));
         continue;
       }
-      if (!/^\d{12}$/.test(account)) throw new Error(`${this.node.path}: la cuenta de ${destination.id} en ${props.environment} no es válida: "${account}".`);
+      if (!/^\d{12}$/.test(account)) throw new Error(text.destinationAccount(this.node.path, destination.id, props.environment, account));
       const busArn = stack.formatArn({
         service: 'events',
         region: destination.region ?? stack.region,
@@ -90,7 +111,7 @@ export class EventForwarding extends Construct {
       this.rules.push(
         new events.Rule(this, `Forward${ruleId}`, {
           eventBus: props.bus,
-          description: `Eventos de ${destination.id} hacia su cuenta de ${props.environment}`,
+          description: `Events of ${destination.id} to its ${props.environment} account`,
           eventPattern: {
             source: sources,
             detailType: detailTypes === undefined ? undefined : [...detailTypes],
@@ -106,24 +127,24 @@ export class EventForwarding extends Construct {
 }
 
 export interface AcceptEventsFromProps {
-  /** El bus que recibe. */
+  /** The receiving bus. */
   readonly bus: events.IEventBus;
-  /** La cuenta que puede enviarle eventos (la del mismo entorno). */
+  /** The account that can send it events (the one of the same environment). */
   readonly account: string;
-  /** Solo eventos con estos `source`. Por defecto, cualquiera de esa cuenta. */
+  /** Only events with these `source` values. Default: any from that account. */
   readonly sources?: readonly string[];
 }
 
 /**
- * Deja que otra cuenta (por ejemplo, la central del mismo entorno) envíe eventos a un bus. Sirve
- * también para el bus `default`.
+ * Lets another account (for example, the central one of the same environment) send events to a bus.
+ * Also works for the `default` bus.
  */
 export class AcceptEventsFrom extends Construct {
   readonly policy: events.CfnEventBusPolicy;
 
   constructor(scope: Construct, id: string, props: AcceptEventsFromProps) {
     super(scope, id);
-    if (!/^\d{12}$/.test(props.account)) throw new Error(`${this.node.path}: la cuenta no es válida: "${props.account}".`);
+    if (!/^\d{12}$/.test(props.account)) throw new Error(messages(this).account(this.node.path, props.account));
     this.policy = new events.CfnEventBusPolicy(this, 'Policy', {
       eventBusName: props.bus.eventBusName,
       statementId: `accept-${props.account}-${this.node.addr.slice(0, 8)}`,

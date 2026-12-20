@@ -6,6 +6,7 @@ import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as route53 from 'aws-cdk-lib/aws-route53';
 import * as targets from 'aws-cdk-lib/aws-route53-targets';
 import { Construct } from 'constructs';
+import { catalog } from '../i18n/language.js';
 import { NodeFunction } from '../lambda/node-function.js';
 import {
   readApplicationsFile,
@@ -18,22 +19,42 @@ import {
 } from './applications.js';
 import { pascal, upperFirst } from '../internal/names.js';
 
-/** Triggers de Cognito. Cada uno es una Lambda de este stack, o el ARN de una de otro stack. */
+const messages = catalog({
+  en: {
+    adminProviders: (path: string) => `${path}: the administrators pool does not accept Google or Apple.`,
+    domainOrPrefix: (path: string) => `${path}: give \`domain\` or \`cognitoDomainPrefix\`, not both.`,
+    unknownApplication: (path: string, id: string, product: string | null) =>
+      `${path}: there is no application "${id}" ${product === null ? 'without a product' : `of ${product}`}.`,
+    missingProviders: (path: string, id: string, missing: readonly string[], available: readonly string[]) =>
+      `${path}: the application "${id}" asks for ${missing.join(' and ')}, which the pool does not have (${available.join(', ')}).`,
+    brandingDomain: (path: string, id: string) => `${path}: the branding of "${id}" needs a domain (\`domain\` or \`cognitoDomainPrefix\`).`,
+  },
+  es: {
+    adminProviders: (path: string) => `${path}: el grupo de administradores no admite Google ni Apple.`,
+    domainOrPrefix: (path: string) => `${path}: indica \`domain\` o \`cognitoDomainPrefix\`, no los dos.`,
+    unknownApplication: (path: string, id: string, product: string | null) => `${path}: no hay aplicación "${id}" de ${product ?? 'sin producto'}.`,
+    missingProviders: (path: string, id: string, missing: readonly string[], available: readonly string[]) =>
+      `${path}: la aplicación "${id}" pide ${missing.join(' y ')}, que el grupo no tiene (${available.join(', ')}).`,
+    brandingDomain: (path: string, id: string) => `${path}: la marca de "${id}" necesita un dominio (\`domain\` o \`cognitoDomainPrefix\`).`,
+  },
+});
+
+/** Cognito triggers. Each one is a function of this stack, or the ARN of one in another stack. */
 export interface LoginTriggers {
   readonly preSignUp?: TriggerFunction;
   readonly postConfirmation?: TriggerFunction;
   readonly preAuthentication?: TriggerFunction;
   readonly postAuthentication?: TriggerFunction;
-  /** Generación de tokens, en su versión 2 (`V2_0`, que pide el plan Essentials): personaliza también el token de acceso. */
+  /** Token generation, in its version 2 (`V2_0`, which needs the Essentials plan): it also customizes the access token. */
   readonly preTokenGeneration?: TriggerFunction;
   readonly customMessage?: TriggerFunction;
   readonly userMigration?: TriggerFunction;
 }
 
 /**
- * Una Lambda para un trigger. Si es de otro stack (por ejemplo, la de un servicio), pasa su ARN y da
- * el permiso de invocarla en ese stack con {@link LoginPool.allowInvoke}: así no hay una referencia
- * circular entre el stack del grupo y el del servicio.
+ * A function for a trigger. If it is in another stack (for example, a service's), pass its ARN and
+ * give the permission to invoke it in that stack with {@link LoginPool.allowInvoke}: that way there is
+ * no circular reference between the pool's stack and the service's.
  */
 export type TriggerFunction = lambda.IFunction | NodeFunction | string;
 
@@ -43,7 +64,7 @@ export interface GoogleProviderOptions {
 }
 
 export interface AppleProviderOptions {
-  /** El Services ID. */
+  /** The Services ID. */
   readonly clientId: string;
   readonly teamId: string;
   readonly keyId: string;
@@ -51,79 +72,78 @@ export interface AppleProviderOptions {
 }
 
 export interface LoginDomainOptions {
-  /** Por ejemplo, `login.example.com`. El dominio padre tiene que resolver (un registro A). */
+  /** For example, `login.example.com`. The parent domain must resolve (an A record). */
   readonly domainName: string;
-  /** Certificado en `us-east-1`, que es donde Cognito lo exige. */
+  /** Certificate in `us-east-1`, which is where Cognito requires it. */
   readonly certificate: acm.ICertificate;
-  /** Zona en la que se crea el alias. */
+  /** Zone the alias is created in. */
   readonly hostedZone?: route53.IHostedZone;
 }
 
 export interface ResourceServerOptions {
-  /** Identificador, que es el prefijo de sus ámbitos (`orders` en `orders/orders.read`). */
+  /** Identifier, which is the prefix of its scopes (`orders` in `orders/orders.read`). */
   readonly identifier: string;
   readonly name?: string;
   readonly scopes: readonly { readonly name: string; readonly description: string }[];
 }
 
 export interface LoginEmailOptions {
-  /** Remitente, verificado en SES. */
+  /** Sender, verified in SES. */
   readonly from: string;
   readonly fromName?: string;
   readonly replyTo?: string;
-  /** Conjunto de configuración de SES. */
+  /** SES configuration set. */
   readonly configurationSetName?: string;
-  /** Región de SES. Por defecto, la del stack. */
+  /** SES region. Default: the stack's. */
   readonly sesRegion?: string;
 }
 
 export interface LoginPoolProps {
   /**
-   * `people`: registro abierto, Google y Apple opcionales, segundo factor opcional.
-   * `admins`: sin registro abierto ni proveedores externos, y segundo factor obligatorio (TOTP o llave
-   * de acceso con verificación del usuario). Por defecto, `people`.
+   * `people`: open sign-up, optional Google and Apple, optional second factor.
+   * `admins`: no open sign-up or external providers, and a required second factor (TOTP or a passkey
+   * with user verification). Default: `people`.
    */
   readonly variant?: 'people' | 'admins';
   readonly userPoolName?: string;
-  /** Dominio propio del inicio de sesión gestionado. */
+  /** Custom domain of the managed login. */
   readonly domain?: LoginDomainOptions;
-  /** Prefijo del dominio de Cognito (`<prefijo>.auth.<región>.amazoncognito.com`), si no hay dominio propio. */
+  /** Cognito domain prefix (`<prefix>.auth.<region>.amazoncognito.com`), if there is no custom domain. */
   readonly cognitoDomainPrefix?: string;
-  /** Correo desde SES. Por defecto, el de Cognito (con límite diario bajo). */
+  /** Mail from SES. Default: Cognito's (with a low daily limit). */
   readonly email?: LoginEmailOptions;
   readonly google?: GoogleProviderOptions;
   readonly apple?: AppleProviderOptions;
-  /** Identificador del sitio de las llaves de acceso. Por defecto, el dominio propio. */
+  /** Relying party id of the passkeys. Default: the custom domain. */
   readonly passkeyRelyingPartyId?: string;
   readonly triggers?: LoginTriggers;
-  /** Servidores de recursos, con los ámbitos de las credenciales de aplicación. */
+  /** Resource servers, with the scopes of the client credentials. */
   readonly resourceServers?: readonly ResourceServerOptions[];
-  /** Validez de los tokens. Por defecto, 1 hora (acceso e identidad) y 30 días (renovación). */
+  /** Token validity. Default: 1 hour (access and id) and 30 days (refresh). */
   readonly tokenValidity?: { readonly access?: Duration; readonly id?: Duration; readonly refresh?: Duration };
-  /** Margen en el que vale el token de renovación anterior tras rotar. Por defecto, 10 segundos. */
+  /** Window in which the previous refresh token is still valid after rotating. Default: 10 seconds. */
   readonly refreshTokenRotationGracePeriod?: Duration;
-  /** Por defecto, 12 caracteres con mayúsculas, minúsculas y números. */
+  /** Default: 12 characters with uppercase, lowercase and digits. */
   readonly passwordPolicy?: cognito.PasswordPolicy;
-  /** Protección contra borrado. Por defecto, activa. */
+  /** Deletion protection. Default: on. */
   readonly deletionProtection?: boolean;
-  /** Por defecto, se conserva. */
+  /** Default: kept. */
   readonly removalPolicy?: RemovalPolicy;
 }
 
-/** Una aplicación registrada, con lo que necesitan los servicios. */
+/** A registered application, with what the services need. */
 export interface LoginApplication {
   readonly id: string;
   readonly product: string | null;
   readonly platform: Platform;
   readonly client: cognito.UserPoolClient;
   readonly clientId: string;
-  /** Es para vincular un proveedor a una cuenta que ya existe (`LINK_CLIENTS`). */
+  /** It is for linking a provider to an existing account (`LINK_CLIENTS`). */
   readonly link: boolean;
 }
 
 /**
- * Acciones para administrar usuarios: consultar, cerrar sus sesiones, desactivar y activar, borrar
- * y vincular un proveedor.
+ * Actions to administer users: look up, sign out, disable and enable, delete and link a provider.
  */
 const MANAGE_USER_ACTIONS = [
   'cognito-idp:AdminGetUser',
@@ -150,7 +170,7 @@ const TRIGGER_OPERATIONS: Record<keyof LoginTriggers, cognito.UserPoolOperation>
   userMigration: cognito.UserPoolOperation.USER_MIGRATION,
 };
 
-/** Propiedad de `LambdaConfig` de cada trigger, para los que se dan por ARN. */
+/** The `LambdaConfig` property of each trigger, for those given by ARN. */
 const TRIGGER_CONFIG_KEYS: Record<keyof LoginTriggers, string> = {
   preSignUp: 'preSignUp',
   postConfirmation: 'postConfirmation',
@@ -162,10 +182,9 @@ const TRIGGER_CONFIG_KEYS: Record<keyof LoginTriggers, string> = {
 };
 
 /**
- * Grupo de usuarios de Cognito (plan Essentials) con inicio de sesión gestionado y un estilo de marca
- * por aplicación, Google y Apple opcionales, llaves de acceso y TOTP, tokens de renovación que rotan,
- * triggers y protección contra borrado. Las aplicaciones (app clients) se leen de ficheros, por
- * ejemplo uno por producto.
+ * A Cognito user pool (Essentials plan) with managed login and a branding style per application,
+ * optional Google and Apple, passkeys and TOTP, rotating refresh tokens, triggers and deletion
+ * protection. The applications (app clients) are read from files, for example one per product.
  *
  * ```ts
  * const login = new LoginPool(this, 'People', {
@@ -176,9 +195,9 @@ const TRIGGER_CONFIG_KEYS: Record<keyof LoginTriggers, string> = {
  * service.addEnvironment('CLIENTS', login.clientsJson());
  * ```
  *
- * Las listas de aplicaciones ({@link clientsJson}, {@link clientPlatformsJson} y
- * {@link linkClientsJson}) se calculan al generar la plantilla: incluyen las aplicaciones que se
- * registren después de pedirlas.
+ * The application lists ({@link clientsJson}, {@link clientPlatformsJson} and
+ * {@link linkClientsJson}) are computed when the template is synthesized: they include the
+ * applications registered after asking for them.
  */
 export class LoginPool extends Construct {
   readonly userPool: cognito.UserPool;
@@ -195,12 +214,9 @@ export class LoginPool extends Construct {
     this.props = props;
     this.variant = props.variant ?? 'people';
     const admins = this.variant === 'admins';
-    if (admins && (props.google !== undefined || props.apple !== undefined)) {
-      throw new Error(`${this.node.path}: el grupo de administradores no admite Google ni Apple.`);
-    }
-    if (props.domain !== undefined && props.cognitoDomainPrefix !== undefined) {
-      throw new Error(`${this.node.path}: indica \`domain\` o \`cognitoDomainPrefix\`, no los dos.`);
-    }
+    const text = messages(this);
+    if (admins && (props.google !== undefined || props.apple !== undefined)) throw new Error(text.adminProviders(this.node.path));
+    if (props.domain !== undefined && props.cognitoDomainPrefix !== undefined) throw new Error(text.domainOrPrefix(this.node.path));
 
     this.userPool = new cognito.UserPool(this, 'UserPool', {
       userPoolName: props.userPoolName,
@@ -240,7 +256,7 @@ export class LoginPool extends Construct {
       removalPolicy: props.removalPolicy ?? RemovalPolicy.RETAIN,
     });
     if (admins) {
-      // Con segundo factor obligatorio, una llave de acceso que verifica al usuario cuenta como los dos.
+      // With a required second factor, a passkey that verifies the user counts as both.
       (this.userPool.node.defaultChild as cognito.CfnUserPool).webAuthnFactorConfiguration = 'MULTI_FACTOR_WITH_USER_VERIFICATION';
     }
 
@@ -297,7 +313,7 @@ export class LoginPool extends Construct {
         managedLoginVersion: cognito.ManagedLoginVersion.NEWER_MANAGED_LOGIN,
       });
       if (props.domain.hostedZone !== undefined) {
-        // Alias a la distribución de CloudFront del dominio (`UserPoolDomainTarget` usa una API obsoleta).
+        // Alias to the domain's CloudFront distribution (`UserPoolDomainTarget` uses a deprecated API).
         const domain = this.domain;
         const target = route53.RecordTarget.fromAlias({
           bind: () => ({ dnsName: domain.cloudFrontEndpoint, hostedZoneId: targets.CloudFrontTarget.getHostedZoneId(this) }),
@@ -321,42 +337,42 @@ export class LoginPool extends Construct {
     return this.userPool.userPoolArn;
   }
 
-  /** Las aplicaciones registradas. */
+  /** The registered applications. */
   get applications(): readonly LoginApplication[] {
     return this.applicationList;
   }
 
-  /** Registra las aplicaciones de un fichero (JSON o YAML). Con `mapper`, el fichero puede tener otro formato. */
+  /** Registers the applications of a file (JSON or YAML). With `mapper`, the file can have another format. */
   addApplicationsFromFile(file: string, mapper?: ApplicationsFileMapper): LoginApplication[] {
-    return readApplicationsFile(file, mapper).map((application) => this.addApplication(application));
+    return readApplicationsFile(file, mapper, this).map((application) => this.addApplication(application));
   }
 
-  /** Registra las aplicaciones de una definición ya leída. Las imágenes de marca son relativas a `baseDirectory`. */
+  /** Registers the applications of an already-read definition. Branding images are relative to `baseDirectory`. */
   addApplications(definition: ApplicationsFile, baseDirectory = process.cwd()): LoginApplication[] {
-    return resolveApplications(definition, baseDirectory).map((application) => this.addApplication(application));
+    return resolveApplications(definition, baseDirectory, undefined, this).map((application) => this.addApplication(application));
   }
 
-  /** La aplicación de un producto (o sin producto, con `null`) por su identificador. */
+  /** The application of a product (or without a product, with `null`) by its id. */
   application(product: string | null, id: string): LoginApplication {
     const found = this.applicationList.find((candidate) => candidate.product === product && candidate.id === id);
-    if (found === undefined) throw new Error(`${this.node.path}: no hay aplicación "${id}" de ${product ?? 'sin producto'}.`);
+    if (found === undefined) throw new Error(messages(this).unknownApplication(this.node.path, id, product));
     return found;
   }
 
-  /** `{ clientId: producto }` en JSON, con `null` en las aplicaciones sin producto (`CLIENTS`). */
+  /** `{ clientId: product }` as JSON, with `null` for the applications without a product (`CLIENTS`). */
   clientsJson(): string {
     return this.jsonOf((application) => application.product);
   }
 
-  /** `{ clientId: plataforma }` en JSON (`CLIENT_PLATFORMS`). */
+  /** `{ clientId: platform }` as JSON (`CLIENT_PLATFORMS`). */
   clientPlatformsJson(): string {
     return this.jsonOf((application) => application.platform);
   }
 
   /**
-   * `[clientId, ...]` en JSON con las aplicaciones para vincular (`LINK_CLIENTS`).
-   * Va en el entorno del trigger de prealta, que tiene que ser de otro stack (por ARN): una Lambda del
-   * mismo stack que lee los identificadores de cliente sería una referencia circular.
+   * `[clientId, ...]` as JSON with the applications for linking (`LINK_CLIENTS`).
+   * It goes in the environment of the pre sign-up trigger, which must be in another stack (by ARN): a
+   * function in the same stack that reads the client ids would be a circular reference.
    */
   linkClientsJson(): string {
     const stack = Stack.of(this);
@@ -365,23 +381,23 @@ export class LoginPool extends Construct {
     });
   }
 
-  /** `CLIENTS`, `CLIENT_PLATFORMS` y `LINK_CLIENTS`, para las variables de entorno de un servicio. */
+  /** `CLIENTS`, `CLIENT_PLATFORMS` and `LINK_CLIENTS`, for a service's environment variables. */
   clientEnvironment(): { CLIENTS: string; CLIENT_PLATFORMS: string; LINK_CLIENTS: string } {
     return { CLIENTS: this.clientsJson(), CLIENT_PLATFORMS: this.clientPlatformsJson(), LINK_CLIENTS: this.linkClientsJson() };
   }
 
   /**
-   * Permiso para administrar los usuarios del grupo: consultar (`AdminGetUser`), cerrar sus sesiones
-   * (`AdminUserGlobalSignOut`), desactivar y activar (`AdminDisableUser`, `AdminEnableUser`), borrar
-   * (`AdminDeleteUser`) y vincular un proveedor (`AdminLinkProviderForUser`).
+   * Permission to administer the pool's users: look up (`AdminGetUser`), sign out
+   * (`AdminUserGlobalSignOut`), disable and enable (`AdminDisableUser`, `AdminEnableUser`), delete
+   * (`AdminDeleteUser`) and link a provider (`AdminLinkProviderForUser`).
    */
   grantManageUsers(grantee: iam.IGrantable): iam.Grant {
     return iam.Grant.addToPrincipal({ grantee, actions: MANAGE_USER_ACTIONS, resourceArns: [this.userPool.userPoolArn] });
   }
 
   /**
-   * Permiso para que Cognito invoque un trigger dado por ARN. Llámalo en el stack de la Lambda:
-   * crea el permiso allí y solo apunta al grupo, sin referencia circular.
+   * Permission for Cognito to invoke a trigger given by ARN. Call it in the function's stack: it
+   * creates the permission there and only points to the pool, without a circular reference.
    */
   allowInvoke(fn: lambda.IFunction | NodeFunction, id = 'CognitoInvoke'): void {
     const target = fn instanceof NodeFunction ? fn.function : fn;
@@ -397,9 +413,7 @@ export class LoginPool extends Construct {
     const id = `Client${pascal(product)}${pascal(application.id)}`;
     const providers = application.providers ?? this.providers;
     const missing = providers.filter((provider) => !this.providers.includes(provider));
-    if (missing.length > 0) {
-      throw new Error(`${this.node.path}: la aplicación "${application.id}" pide ${missing.join(' y ')}, que el grupo no tiene (${this.providers.join(', ')}).`);
-    }
+    if (missing.length > 0) throw new Error(messages(this).missingProviders(this.node.path, application.id, missing, this.providers));
     const validity = this.props.tokenValidity ?? {};
     const client = this.userPool.addClient(id, {
       userPoolClientName: `${product}-${application.id}`,
@@ -425,11 +439,11 @@ export class LoginPool extends Construct {
     for (const server of Object.values(this.resourceServers)) client.node.addDependency(server);
 
     if (application.branding !== undefined) {
-      if (this.domain === undefined) throw new Error(`${this.node.path}: la marca de "${application.id}" necesita un dominio (\`domain\` o \`cognitoDomainPrefix\`).`);
+      if (this.domain === undefined) throw new Error(messages(this).brandingDomain(this.node.path, application.id));
       const branding = new cognito.CfnManagedLoginBranding(this, `${id}Branding`, {
         userPoolId: this.userPool.userPoolId,
         clientId: client.userPoolClientId,
-        // Con los valores de Cognito no van ni ajustes ni imágenes (resolveApplications rechaza imágenes sin ajustes).
+        // With Cognito's values there are no settings or images (resolveApplications rejects images without settings).
         useCognitoProvidedValues: application.branding.settings === undefined,
         settings: application.branding.settings,
         assets: application.branding.settings === undefined || application.branding.assets.length === 0 ? undefined : application.branding.assets,
@@ -455,7 +469,7 @@ export class LoginPool extends Construct {
       if (trigger === undefined) continue;
       const preTokenGeneration = name === 'preTokenGeneration';
       if (typeof trigger === 'string') {
-        // De otro stack: solo el ARN, y el permiso con allowInvoke en el stack de la Lambda.
+        // From another stack: only the ARN, and the permission with allowInvoke in the function's stack.
         config.addPropertyOverride(
           `LambdaConfig.${upperFirst(TRIGGER_CONFIG_KEYS[name])}`,
           preTokenGeneration ? { LambdaArn: trigger, LambdaVersion: 'V2_0' } : trigger,
@@ -467,12 +481,12 @@ export class LoginPool extends Construct {
     }
   }
 
-  /** Un objeto JSON `{ clientId: valor }`, calculado al generar para incluir todas las aplicaciones. */
+  /** A JSON object `{ clientId: value }`, computed on synthesis to include every application. */
   private jsonOf(value: (application: LoginApplication) => string | null): string {
     const stack = Stack.of(this);
     return Lazy.string({
       produce: () => {
-        // Las claves son identificadores de cliente, que solo se conocen al desplegar.
+        // The keys are client ids, which are only known on deployment.
         const parts = this.applicationList.map((application) => `${stack.toJsonString(application.clientId)}:${JSON.stringify(value(application))}`);
         return `{${parts.join(',')}}`;
       },

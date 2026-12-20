@@ -1,17 +1,17 @@
-# Release de @eager-minds/cdk con el workflow reutilizable de eagerminds/ci-cd, lanzado a mano desde
-# main: fija la versión (la de package.json si aún no está publicada; si no, la siguiente según
-# `increment`), comprueba que CHANGELOG.md tiene su sección y crea el commit y el tag vX.Y.Z. El tag
-# lanza ci-cd.yml, que publica la versión.
+# Release of @eager-minds/cdk with the reusable workflow of eagerminds/ci-cd, run by hand from main:
+# it sets the version (package.json's if it is not published yet; otherwise the next one by
+# `increment`), checks that CHANGELOG.md has its section and creates the commit and the vX.Y.Z tag.
+# The tag runs ci-cd.yml, which publishes the version.
 #
-# Empuja con la GitHub App de releases (secretos RELEASE_APP_ID y RELEASE_APP_PRIVATE_KEY de la
-# organización): un tag empujado con GITHUB_TOKEN no lanza workflows.
+# It pushes with the releases GitHub App (the organization's RELEASE_APP_ID and RELEASE_APP_PRIVATE_KEY
+# secrets): a tag pushed with GITHUB_TOKEN does not run workflows.
 name: release
 
 on:
   workflow_dispatch:
     inputs:
       increment:
-        description: Parte de la versión que sube
+        description: Part of the version that goes up
         type: choice
         options: [patch, minor, major]
         default: patch

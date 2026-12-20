@@ -2,14 +2,14 @@ import { App, Stack, type StackProps } from 'aws-cdk-lib';
 import { Matcher, MatchResult } from 'aws-cdk-lib/assertions';
 import { fileURLToPath } from 'node:url';
 
-/** Ruta de un fichero de test/fixtures. */
+/** Path of a file in test/fixtures. */
 export function fixture(name: string): string {
   return fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
 }
 
 /**
- * Un stack de pruebas en eu-west-1. Sin empaquetar las Lambdas (`bundling: false`), que es lo lento;
- * un test aparte comprueba el empaquetado de verdad.
+ * A test stack in eu-west-1. Without bundling the functions (`bundling: false`), which is the slow part;
+ * a separate test checks the real bundling.
  */
 export function testStack(options: { bundling?: boolean; id?: string; app?: App } & StackProps = {}): Stack {
   const { bundling = false, id = 'Test', app, ...props } = options;
@@ -19,7 +19,7 @@ export function testStack(options: { bundling?: boolean; id?: string; app?: App 
 
 export const handlerEntry = fixture('handler.ts');
 
-/** Un matcher de `aws-cdk-lib/assertions` con una función que dice qué falla, o `undefined` si nada. */
+/** An `aws-cdk-lib/assertions` matcher with a function that says what fails, or `undefined` if nothing does. */
 class CheckMatcher extends Matcher {
   constructor(
     readonly name: string,
@@ -37,22 +37,22 @@ class CheckMatcher extends Matcher {
 }
 
 /**
- * Las acciones de una sentencia, en cualquier orden y como lista o como texto si es una sola: con
- * `minimizePolicies` (de los feature flags recomendados), CDK las ordena y las junta.
+ * The actions of a statement, in any order and as a list, or as a string if there is only one: with
+ * `minimizePolicies` (from the recommended feature flags), CDK sorts and merges them.
  */
 export function actions(...expected: string[]): Matcher {
   return new CheckMatcher('actions', (actual) => {
     const list = typeof actual === 'string' ? [actual] : actual;
-    if (!Array.isArray(list)) return `Se esperaban acciones y llegó ${JSON.stringify(actual)}`;
+    if (!Array.isArray(list)) return `Expected actions and got ${JSON.stringify(actual)}`;
     const missing = expected.filter((action) => !list.includes(action));
     const extra = list.filter((action) => !expected.includes(action as string));
-    return missing.length === 0 && extra.length === 0 ? undefined : `Faltan [${missing.join(', ')}] y sobran [${extra.join(', ')}] en ${JSON.stringify(list)}`;
+    return missing.length === 0 && extra.length === 0 ? undefined : `Missing [${missing.join(', ')}] and extra [${extra.join(', ')}] in ${JSON.stringify(list)}`;
   });
 }
 
 /**
- * Un texto que cumple el patrón, literal o como `Fn::Join` (las partes que no son texto cuentan
- * como `${...}`): según los feature flags, CDK escribe un ARN de otra cuenta de una forma o de otra.
+ * A string that matches the pattern, literal or as `Fn::Join` (the parts that are not strings count
+ * as `${...}`): depending on the feature flags, CDK writes another account's ARN one way or another.
  */
 export function joined(pattern: RegExp): Matcher {
   return new CheckMatcher('joined', (actual) => {
@@ -63,19 +63,19 @@ export function joined(pattern: RegExp): Matcher {
       const [separator, parts] = actual['Fn::Join'];
       text = parts.map((part) => (typeof part === 'string' ? part : '${...}')).join(separator);
     }
-    if (text === undefined) return `Se esperaba un texto o un Fn::Join y llegó ${JSON.stringify(actual)}`;
-    return pattern.test(text) ? undefined : `"${text}" no cumple ${pattern}`;
+    if (text === undefined) return `Expected a string or an Fn::Join and got ${JSON.stringify(actual)}`;
+    return pattern.test(text) ? undefined : `"${text}" does not match ${pattern}`;
   });
 }
 
-/** Una referencia a una salida de otro stack (`Fn::ImportValue` o `Fn::GetStackOutput`, según los feature flags). */
+/** A reference to an output of another stack (`Fn::ImportValue` or `Fn::GetStackOutput`, depending on the feature flags). */
 export function crossStackReference(pattern: RegExp): Matcher {
   return new CheckMatcher('crossStackReference', (actual) => {
     const keys = typeof actual === 'object' && actual !== null ? Object.keys(actual) : [];
     if (keys.length !== 1 || !['Fn::ImportValue', 'Fn::GetStackOutput'].includes(keys[0]!)) {
-      return `Se esperaba una referencia a otro stack y llegó ${JSON.stringify(actual)}`;
+      return `Expected a reference to another stack and got ${JSON.stringify(actual)}`;
     }
-    return pattern.test(JSON.stringify(actual)) ? undefined : `${JSON.stringify(actual)} no cumple ${pattern}`;
+    return pattern.test(JSON.stringify(actual)) ? undefined : `${JSON.stringify(actual)} does not match ${pattern}`;
   });
 }
 

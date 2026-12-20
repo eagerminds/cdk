@@ -1,83 +1,132 @@
 import { readFileSync } from 'node:fs';
 import { dirname, extname, isAbsolute, resolve } from 'node:path';
+import type { IConstruct } from 'constructs';
+import { catalog, type Language } from '../i18n/language.js';
 import { isRecord, readStructuredFile } from '../internal/files.js';
 
-/** Plataformas de una aplicación. */
+const messages = catalog({
+  en: {
+    theFile: 'the applications file',
+    application: (where: string, id: string) => `${where}: application "${id}"`,
+    noApplications: (where: string) => `${where}: the \`applications\` list is missing.`,
+    noId: (where: string) => `${where}: every application needs \`id\`.`,
+    duplicate: (label: string) => `${label} is repeated.`,
+    platform: (label: string, platform: string, known: readonly string[]) => `${label}: platform "${platform}" is not supported (${known.join(', ')}).`,
+    noCallbacks: (label: string) => `${label}: it needs at least one callback URL (\`callbackUrls\`).`,
+    noScopes: (label: string) => `${label}: client credentials need \`scopes\`.`,
+    credentialsProviders: (label: string) => `${label}: client credentials do not sign in with providers; remove \`providers\`.`,
+    credentialsLink: (label: string) => `${label}: client credentials cannot be for linking (\`link\`).`,
+    noProviders: (label: string, known: readonly string[]) => `${label}: \`providers\` needs at least one provider (${known.join(', ')}).`,
+    unknownProvider: (label: string, provider: string, known: readonly string[]) => `${label}: provider "${provider}" is not supported (${known.join(', ')}).`,
+    repeatedProvider: (label: string) => `${label}: \`providers\` repeats a provider.`,
+    relativeUrl: (label: string, url: string) => `${label}: the URL "${url}" is relative and the file has no \`baseUrl\`.`,
+    settingsObject: (label: string) => `${label}: the branding settings must be an object.`,
+    imageType: (label: string, file: string) => `${label}: the image ${file} is not SVG, PNG, JPEG, ICO or WEBP.`,
+    assetsWithoutSettings: (label: string) =>
+      `${label}: the branding has images and no settings. Cognito only accepts images together with settings (\`settings\`): ` +
+      'with its default values it does not accept images. Add the settings (the JSON the Cognito branding editor exports) or remove the images.',
+  },
+  es: {
+    theFile: 'el fichero de aplicaciones',
+    application: (where: string, id: string) => `${where}: aplicación "${id}"`,
+    noApplications: (where: string) => `${where}: falta la lista \`applications\`.`,
+    noId: (where: string) => `${where}: cada aplicación necesita \`id\`.`,
+    duplicate: (label: string) => `${label} repetida.`,
+    platform: (label: string, platform: string, known: readonly string[]) => `${label}: plataforma "${platform}" no admitida (${known.join(', ')}).`,
+    noCallbacks: (label: string) => `${label}: necesita al menos una dirección de retorno (\`callbackUrls\`).`,
+    noScopes: (label: string) => `${label}: las credenciales de aplicación necesitan \`scopes\`.`,
+    credentialsProviders: (label: string) => `${label}: las credenciales de aplicación no inician sesión con proveedores; quita \`providers\`.`,
+    credentialsLink: (label: string) => `${label}: las credenciales de aplicación no pueden ser para vincular (\`link\`).`,
+    noProviders: (label: string, known: readonly string[]) => `${label}: \`providers\` necesita al menos un proveedor (${known.join(', ')}).`,
+    unknownProvider: (label: string, provider: string, known: readonly string[]) => `${label}: proveedor "${provider}" no admitido (${known.join(', ')}).`,
+    repeatedProvider: (label: string) => `${label}: \`providers\` repite un proveedor.`,
+    relativeUrl: (label: string, url: string) => `${label}: la dirección "${url}" es relativa y el fichero no tiene \`baseUrl\`.`,
+    settingsObject: (label: string) => `${label}: los ajustes de marca tienen que ser un objeto.`,
+    imageType: (label: string, file: string) => `${label}: la imagen ${file} no es SVG, PNG, JPEG, ICO ni WEBP.`,
+    assetsWithoutSettings: (label: string) =>
+      `${label}: la marca tiene imágenes y no tiene ajustes. Cognito solo acepta imágenes junto con unos ajustes (\`settings\`): ` +
+      'con sus valores por defecto no admite imágenes. Añade los ajustes (el JSON que exporta el editor de marca de Cognito) o quita las imágenes.',
+  },
+});
+
+type Messages = ReturnType<typeof messages>;
+
+/** The platforms of an application. */
 export const PLATFORMS = ['WEB', 'MACOS', 'IOS', 'IPADOS', 'ANDROID', 'WINDOWS', 'LINUX', 'SERVER'] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
 /**
- * Proveedores de una aplicación: `cognito` (email y contraseña, y llaves de acceso), `google` y
- * `apple`, si el grupo los tiene.
+ * The providers of an application: `cognito` (email and password, and passkeys), `google` and
+ * `apple`, if the pool has them.
  */
 export const IDENTITY_PROVIDERS = ['cognito', 'google', 'apple'] as const;
 export type IdentityProviderName = (typeof IDENTITY_PROVIDERS)[number];
 
-/** Una imagen de la marca del inicio de sesión gestionado. */
+/** An image of the managed login branding. */
 export interface BrandingAsset {
-  /** Por ejemplo, `PAGE_HEADER_LOGO`, `FORM_LOGO`, `FAVICON_ICO` o `PAGE_BACKGROUND`. */
+  /** For example, `PAGE_HEADER_LOGO`, `FORM_LOGO`, `FAVICON_ICO` or `PAGE_BACKGROUND`. */
   readonly category: string;
-  /** `LIGHT`, `DARK` o `DYNAMIC`. */
+  /** `LIGHT`, `DARK` or `DYNAMIC`. */
   readonly colorMode: 'LIGHT' | 'DARK' | 'DYNAMIC';
-  /** Ruta del fichero (SVG, PNG, JPEG, ICO o WEBP), relativa al fichero de aplicaciones. */
+  /** Path of the file (SVG, PNG, JPEG, ICO or WEBP), relative to the applications file. */
   readonly file: string;
 }
 
 /**
- * Estilo de marca de una aplicación en el inicio de sesión gestionado. Sin ajustes ni imágenes, los
- * valores de Cognito. Las imágenes necesitan los ajustes: Cognito no las admite con sus valores.
+ * The branding style of an application in the managed login. Without settings or images, Cognito's
+ * values. Images need the settings: Cognito does not accept them with its own values.
  */
 export interface Branding {
-  /** Ajustes del estilo (el JSON del editor de marca de Cognito): la ruta de un fichero o el objeto. */
+  /** Style settings (the JSON of the Cognito branding editor): the path of a file or the object. */
   readonly settings?: string | Readonly<Record<string, unknown>>;
-  /** Imágenes del estilo. Solo con `settings`. */
+  /** Style images. Only with `settings`. */
   readonly assets?: readonly BrandingAsset[];
 }
 
-/** Una aplicación (app client de Cognito): una web o una app desde la que se inicia sesión, o un backend. */
+/** An application (Cognito app client): a website or an app people sign in from, or a backend. */
 export interface ApplicationDefinition {
-  /** Identificador dentro del producto, por ejemplo `web` o `macos`. */
+  /** Id within the product, for example `web` or `macos`. */
   readonly id: string;
   readonly platform: Platform;
-  /** Direcciones de retorno tras iniciar sesión. Las relativas (`/auth/callback`) se completan con `baseUrl`. */
+  /** Callback URLs after signing in. Relative ones (`/auth/callback`) are completed with `baseUrl`. */
   readonly callbackUrls?: readonly string[];
-  /** Direcciones de retorno tras cerrar sesión. */
+  /** Callback URLs after signing out. */
   readonly logoutUrls?: readonly string[];
-  /** Ámbitos OAuth. Por defecto, `openid`, `email` y `profile`; en un backend, los de `resourceScopes`. */
+  /** OAuth scopes. Default: `openid`, `email` and `profile`; in a backend, those of `resourceScopes`. */
   readonly scopes?: readonly string[];
   /**
-   * Credenciales de aplicación (sin persona): el backend pide tokens con su secreto y los ámbitos de
-   * un servidor de recursos (`orders/orders.read`).
+   * Client credentials (no person): the backend asks for tokens with its secret and the scopes of a
+   * resource server (`orders/orders.read`).
    */
   readonly clientCredentials?: boolean;
-  /** Genera un secreto (aplicación confidencial). Por defecto, solo con `clientCredentials`. */
+  /** Generates a secret (confidential application). Default: only with `clientCredentials`. */
   readonly secret?: boolean;
-  /** Solo estos proveedores (por ejemplo, `[google, apple]`). Por defecto, todos los del grupo. */
+  /** Only these providers (for example, `[google, apple]`). Default: all the pool's. */
   readonly providers?: readonly IdentityProviderName[];
   /**
-   * Aplicación para vincular Google o Apple a una cuenta que ya existe: va en la lista de
-   * {@link LoginPool.linkClientsJson} (`LINK_CLIENTS`), que recibe el trigger de
-   * prealta para saber que no es un alta. Por ejemplo, la del área de cliente, solo con Google y Apple.
+   * An application to link Google or Apple to an existing account: it goes in the list of
+   * {@link LoginPool.linkClientsJson} (`LINK_CLIENTS`), which the pre sign-up trigger receives to know
+   * it is not a sign-up. For example, the customer area's, only with Google and Apple.
    */
   readonly link?: boolean;
   readonly branding?: Branding;
 }
 
-/** Un fichero de aplicaciones: las de un producto (o de algo sin producto, como un área de cliente). */
+/** An applications file: those of a product (or of something without a product, like a customer area). */
 export interface ApplicationsFile {
-  /** El producto de las aplicaciones. `null` o ausente si no son de un producto. */
+  /** The applications' product. `null` or missing if they do not belong to a product. */
   readonly product?: string | null;
-  /** Para completar las direcciones relativas, por ejemplo `https://example.com`. */
+  /** To complete relative URLs, for example `https://example.com`. */
   readonly baseUrl?: string;
-  /** Marca por defecto de sus aplicaciones. */
+  /** Default branding of its applications. */
   readonly branding?: Branding;
   readonly applications: readonly ApplicationDefinition[];
 }
 
-/** Convierte un fichero con otro formato (por ejemplo, el registro de productos de un proyecto) al de esta librería. */
+/** Converts a file in another format (for example, a project's product registry) to this library's. */
 export type ApplicationsFileMapper = (document: unknown, file: string) => ApplicationsFile;
 
-/** Una aplicación ya resuelta: direcciones absolutas y marca con las imágenes leídas. */
+/** A resolved application: absolute URLs and branding with the images read. */
 export interface ResolvedApplication {
   readonly id: string;
   readonly product: string | null;
@@ -87,7 +136,7 @@ export interface ResolvedApplication {
   readonly scopes?: string[];
   readonly clientCredentials: boolean;
   readonly secret: boolean;
-  /** Los proveedores pedidos, o `undefined` si son todos los del grupo. */
+  /** The requested providers, or `undefined` if they are all the pool's. */
   readonly providers?: IdentityProviderName[];
   readonly link: boolean;
   readonly branding?: { readonly settings?: Record<string, unknown>; readonly assets: { category: string; colorMode: string; extension: string; bytes: string }[] };
@@ -95,34 +144,42 @@ export interface ResolvedApplication {
 
 const IMAGE_EXTENSIONS: Record<string, string> = { '.svg': 'SVG', '.png': 'PNG', '.jpg': 'JPEG', '.jpeg': 'JPEG', '.ico': 'ICO', '.webp': 'WEBP' };
 
-/** Lee un fichero de aplicaciones (JSON o YAML) y lo resuelve. */
-export function readApplicationsFile(file: string, mapper?: ApplicationsFileMapper): ResolvedApplication[] {
-  const document = readStructuredFile(file);
+/** Reads an applications file (JSON or YAML) and resolves it. Errors are in the language of `scope`. */
+export function readApplicationsFile(file: string, mapper?: ApplicationsFileMapper, scope?: IConstruct | Language): ResolvedApplication[] {
+  const document = readStructuredFile(file, scope);
   const definition = mapper === undefined ? document : mapper(document, file);
-  return resolveApplications(definition as ApplicationsFile, dirname(resolve(file)), file);
+  return resolveApplications(definition as ApplicationsFile, dirname(resolve(file)), file, scope);
 }
 
-/** Resuelve las aplicaciones de un fichero ya leído. Las rutas de las imágenes son relativas a `baseDirectory`. */
-export function resolveApplications(definition: ApplicationsFile, baseDirectory: string, where = 'el fichero de aplicaciones'): ResolvedApplication[] {
-  if (!isRecord(definition) || !Array.isArray(definition.applications)) throw new Error(`${where}: falta la lista \`applications\`.`);
+/**
+ * Resolves the applications of an already-read file. Image paths are relative to `baseDirectory`.
+ * Errors start with `where` and are in the language of `scope`.
+ */
+export function resolveApplications(
+  definition: ApplicationsFile,
+  baseDirectory: string,
+  where?: string,
+  scope?: IConstruct | Language,
+): ResolvedApplication[] {
+  const text = messages(scope);
+  const file = where ?? text.theFile;
+  if (!isRecord(definition) || !Array.isArray(definition.applications)) throw new Error(text.noApplications(file));
   const product = definition.product ?? null;
   const seen = new Set<string>();
   return definition.applications.map((application) => {
-    if (!isRecord(application as unknown) || typeof application.id !== 'string' || application.id.length === 0) {
-      throw new Error(`${where}: cada aplicación necesita \`id\`.`);
-    }
-    const label = `${where}: aplicación "${application.id}"`;
-    if (seen.has(application.id)) throw new Error(`${label} repetida.`);
+    if (!isRecord(application as unknown) || typeof application.id !== 'string' || application.id.length === 0) throw new Error(text.noId(file));
+    const label = text.application(file, application.id);
+    if (seen.has(application.id)) throw new Error(text.duplicate(label));
     seen.add(application.id);
-    if (!PLATFORMS.includes(application.platform)) throw new Error(`${label}: plataforma "${String(application.platform)}" no admitida (${PLATFORMS.join(', ')}).`);
+    if (!PLATFORMS.includes(application.platform)) throw new Error(text.platform(label, String(application.platform), PLATFORMS));
     const clientCredentials = application.clientCredentials === true;
-    const urls = (list: readonly string[] | undefined) => (list ?? []).map((url) => absoluteUrl(url, definition.baseUrl, label));
+    const urls = (list: readonly string[] | undefined) => (list ?? []).map((url) => absoluteUrl(url, definition.baseUrl, label, text));
     const callbackUrls = urls(application.callbackUrls);
-    if (!clientCredentials && callbackUrls.length === 0) throw new Error(`${label}: necesita al menos una dirección de retorno (\`callbackUrls\`).`);
-    if (clientCredentials && (application.scopes ?? []).length === 0) throw new Error(`${label}: las credenciales de aplicación necesitan \`scopes\`.`);
-    const providers = resolveProviders(application.providers, label);
-    if (clientCredentials && providers !== undefined) throw new Error(`${label}: las credenciales de aplicación no inician sesión con proveedores; quita \`providers\`.`);
-    if (clientCredentials && application.link === true) throw new Error(`${label}: las credenciales de aplicación no pueden ser para vincular (\`link\`).`);
+    if (!clientCredentials && callbackUrls.length === 0) throw new Error(text.noCallbacks(label));
+    if (clientCredentials && (application.scopes ?? []).length === 0) throw new Error(text.noScopes(label));
+    const providers = resolveProviders(application.providers, label, text);
+    if (clientCredentials && providers !== undefined) throw new Error(text.credentialsProviders(label));
+    if (clientCredentials && application.link === true) throw new Error(text.credentialsLink(label));
     const branding = application.branding ?? definition.branding;
     return {
       id: application.id,
@@ -135,48 +192,51 @@ export function resolveApplications(definition: ApplicationsFile, baseDirectory:
       secret: application.secret ?? clientCredentials,
       providers,
       link: application.link === true,
-      branding: branding === undefined || clientCredentials ? undefined : resolveBranding(branding, baseDirectory, label),
+      branding: branding === undefined || clientCredentials ? undefined : resolveBranding(branding, baseDirectory, label, text, scope),
     };
   });
 }
 
-function resolveProviders(providers: readonly IdentityProviderName[] | undefined, label: string): IdentityProviderName[] | undefined {
+function resolveProviders(providers: readonly IdentityProviderName[] | undefined, label: string, text: Messages): IdentityProviderName[] | undefined {
   if (providers === undefined) return undefined;
-  if (!Array.isArray(providers) || providers.length === 0) throw new Error(`${label}: \`providers\` necesita al menos un proveedor (${IDENTITY_PROVIDERS.join(', ')}).`);
+  if (!Array.isArray(providers) || providers.length === 0) throw new Error(text.noProviders(label, IDENTITY_PROVIDERS));
   for (const provider of providers) {
-    if (!IDENTITY_PROVIDERS.includes(provider)) throw new Error(`${label}: proveedor "${String(provider)}" no admitido (${IDENTITY_PROVIDERS.join(', ')}).`);
+    if (!IDENTITY_PROVIDERS.includes(provider)) throw new Error(text.unknownProvider(label, String(provider), IDENTITY_PROVIDERS));
   }
-  if (new Set(providers).size !== providers.length) throw new Error(`${label}: \`providers\` repite un proveedor.`);
+  if (new Set(providers).size !== providers.length) throw new Error(text.repeatedProvider(label));
   return [...providers];
 }
 
-function absoluteUrl(url: string, baseUrl: string | undefined, label: string): string {
+function absoluteUrl(url: string, baseUrl: string | undefined, label: string, text: Messages): string {
   if (/^[a-z][a-z0-9+.-]*:/i.test(url)) return url;
-  if (baseUrl === undefined) throw new Error(`${label}: la dirección "${url}" es relativa y el fichero no tiene \`baseUrl\`.`);
+  if (baseUrl === undefined) throw new Error(text.relativeUrl(label, url));
   return new URL(url, baseUrl).toString();
 }
 
-function resolveBranding(branding: Branding, baseDirectory: string, label: string): NonNullable<ResolvedApplication['branding']> {
+function resolveBranding(
+  branding: Branding,
+  baseDirectory: string,
+  label: string,
+  text: Messages,
+  scope: IConstruct | Language | undefined,
+): NonNullable<ResolvedApplication['branding']> {
   const path = (file: string) => (isAbsolute(file) ? file : resolve(baseDirectory, file));
   let settings: Record<string, unknown> | undefined;
   if (typeof branding.settings === 'string') {
-    const parsed = readStructuredFile(path(branding.settings));
-    if (!isRecord(parsed)) throw new Error(`${label}: los ajustes de marca tienen que ser un objeto.`);
+    const parsed = readStructuredFile(path(branding.settings), scope);
+    if (!isRecord(parsed)) throw new Error(text.settingsObject(label));
     settings = parsed;
   } else if (branding.settings !== undefined) {
     settings = { ...branding.settings };
   }
   const assets = (branding.assets ?? []).map((asset) => {
     const extension = IMAGE_EXTENSIONS[extname(asset.file).toLowerCase()];
-    if (extension === undefined) throw new Error(`${label}: la imagen ${asset.file} no es SVG, PNG, JPEG, ICO ni WEBP.`);
+    if (extension === undefined) throw new Error(text.imageType(label, asset.file));
     return { category: asset.category, colorMode: asset.colorMode, extension, bytes: readFileSync(path(asset.file)).toString('base64') };
   });
   if (settings === undefined && assets.length > 0) {
-    // Con los valores de Cognito (`UseCognitoProvidedValues: true`), Cognito no admite ni `Settings` ni `Assets`.
-    throw new Error(
-      `${label}: la marca tiene imágenes y no tiene ajustes. Cognito solo acepta imágenes junto con unos ajustes (\`settings\`): ` +
-        'con sus valores por defecto no admite imágenes. Añade los ajustes (el JSON que exporta el editor de marca de Cognito) o quita las imágenes.',
-    );
+    // With Cognito's values (`UseCognitoProvidedValues: true`), Cognito accepts neither `Settings` nor `Assets`.
+    throw new Error(text.assetsWithoutSettings(label));
   }
   return { settings, assets };
 }

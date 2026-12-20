@@ -12,7 +12,7 @@ function certificate(stack: Stack) {
 }
 
 describe('LoginPool', () => {
-  it('crea un grupo Essentials con llaves de acceso, TOTP opcional, registro abierto y protección contra borrado', () => {
+  it('creates an Essentials pool with passkeys, optional TOTP, open sign-up and deletion protection', () => {
     const stack = testStack();
     new LoginPool(stack, 'People', { domain: { domainName: 'login.example.com', certificate: certificate(stack) } });
     const template = Template.fromStack(stack);
@@ -32,7 +32,7 @@ describe('LoginPool', () => {
     template.hasResourceProperties('AWS::Cognito::UserPoolDomain', { Domain: 'login.example.com', ManagedLoginVersion: 2 });
   });
 
-  it('la variante de administradores no tiene registro abierto y exige segundo factor', () => {
+  it('the administrators variant has no open sign-up and requires a second factor', () => {
     const stack = testStack();
     new LoginPool(stack, 'Admins', { variant: 'admins', cognitoDomainPrefix: 'acme-admin' });
     Template.fromStack(stack).hasResourceProperties('AWS::Cognito::UserPool', {
@@ -43,7 +43,7 @@ describe('LoginPool', () => {
     });
   });
 
-  it('crea el alias del dominio propio hacia su distribución de CloudFront, sin APIs obsoletas', () => {
+  it('creates the custom domain alias to its CloudFront distribution, without deprecated APIs', () => {
     const stack = testStack();
     const hostedZone = route53.HostedZone.fromHostedZoneAttributes(stack, 'Zone', { hostedZoneId: 'Z1', zoneName: 'example.com' });
     new LoginPool(stack, 'People', { domain: { domainName: 'login.example.com', certificate: certificate(stack), hostedZone } });
@@ -62,7 +62,7 @@ describe('LoginPool', () => {
     expect(zoneIds.every((id) => id.includes('Z2FDTNDATAQYW2') || id.includes('Fn::FindInMap'))).toBe(true);
   });
 
-  it('una marca sin ajustes usa los valores de Cognito, y con imágenes y sin ajustes se rechaza al generar', () => {
+  it('a branding without settings uses the Cognito values, and one with images and no settings is rejected on synthesis', () => {
     const stack = testStack();
     const login = new LoginPool(stack, 'People', { cognitoDomainPrefix: 'acme' });
     login.addApplications({ product: 'acme', branding: {}, applications: [{ id: 'web', platform: 'WEB', callbackUrls: ['https://acme.com/cb'] }] });
@@ -74,24 +74,24 @@ describe('LoginPool', () => {
     expect(() =>
       login.addApplications(
         {
-          product: 'otro',
+          product: 'other',
           applications: [
-            { id: 'web', platform: 'WEB', callbackUrls: ['https://otro.com/cb'], branding: { assets: [{ category: 'PAGE_HEADER_LOGO', colorMode: 'LIGHT', file: 'logo.svg' }] } },
+            { id: 'web', platform: 'WEB', callbackUrls: ['https://other.example.com/cb'], branding: { assets: [{ category: 'PAGE_HEADER_LOGO', colorMode: 'LIGHT', file: 'logo.svg' }] } },
           ],
         },
         fixture('branding'),
       ),
-    ).toThrow(/la marca tiene imágenes y no tiene ajustes/);
+    ).toThrow(/the branding has images and no settings/);
   });
 
-  it('los administradores no admiten Google ni Apple', () => {
+  it('administrators do not accept Google or Apple', () => {
     const stack = testStack();
     expect(
       () => new LoginPool(stack, 'Admins', { variant: 'admins', google: { clientId: 'id', clientSecret: SecretValue.unsafePlainText('s') } }),
-    ).toThrow(/no admite Google ni Apple/);
+    ).toThrow(/does not accept Google or Apple/);
   });
 
-  it('añade Google y Apple a las aplicaciones', () => {
+  it('adds Google and Apple to the applications', () => {
     const stack = testStack();
     const login = new LoginPool(stack, 'People', {
       cognitoDomainPrefix: 'acme',
@@ -105,11 +105,11 @@ describe('LoginPool', () => {
     template.hasResourceProperties('AWS::Cognito::UserPoolClient', { SupportedIdentityProviders: ['COGNITO', 'Google', 'SignInWithApple'] });
   });
 
-  it('lee las aplicaciones de un fichero, con sus direcciones, su marca y tokens que rotan', () => {
+  it('reads the applications from a file, with their URLs, their branding and rotating tokens', () => {
     const stack = testStack();
     const login = new LoginPool(stack, 'People', {
       domain: { domainName: 'login.example.com', certificate: certificate(stack) },
-      resourceServers: [{ identifier: 'platform', scopes: [{ name: 'entitlements.read', description: 'Leer permisos' }] }],
+      resourceServers: [{ identifier: 'platform', scopes: [{ name: 'entitlements.read', description: 'Read entitlements' }] }],
     });
     const applications = login.addApplicationsFromFile(fixture('acme.yaml'));
     const template = Template.fromStack(stack);
@@ -150,7 +150,7 @@ describe('LoginPool', () => {
     template.resourceCountIs('AWS::Cognito::ManagedLoginBranding', 1);
   });
 
-  it('devuelve CLIENTS y CLIENT_PLATFORMS como JSON con los identificadores de cliente, también de las aplicaciones registradas después', () => {
+  it('returns CLIENTS and CLIENT_PLATFORMS as JSON with the client ids, also for applications registered later', () => {
     const stack = testStack();
     const login = new LoginPool(stack, 'People', { cognitoDomainPrefix: 'acme' });
     login.addApplications({ product: 'acme', applications: [{ id: 'macos', platform: 'MACOS', callbackUrls: ['acme://cb'] }] });
@@ -160,14 +160,14 @@ describe('LoginPool', () => {
     const variables = Object.values(Template.fromStack(stack).findResources('AWS::Lambda::Function'))[0]?.Properties.Environment.Variables;
     expect(JSON.stringify(variables.CLIENTS)).toMatch(/PeopleUserPoolClientAcmeMacos/);
     expect(JSON.stringify(variables.CLIENT_PLATFORMS)).toContain('MACOS');
-    // Con identificadores de ejemplo, el valor resuelto es JSON.
+    // With sample ids, the resolved value is JSON.
     const resolved = (variables.CLIENTS as { 'Fn::Join': [string, (string | { Ref: string })[]] })['Fn::Join'][1]
       .map((part) => (typeof part === 'string' ? part : `id-${part.Ref.slice(-8)}`))
       .join('');
     expect(Object.values(JSON.parse(resolved))).toEqual(['acme', null]);
   });
 
-  it('añade los triggers, con el de generación de tokens en V2_0 y el permiso para invocarlos', () => {
+  it('adds the triggers, with the token generation one in V2_0 and the permission to invoke them', () => {
     const stack = testStack();
     const trigger = new NodeFunction(stack, 'Trigger', { entry: handlerEntry });
     new LoginPool(stack, 'People', { triggers: { preTokenGeneration: trigger, postConfirmation: trigger } });
@@ -181,11 +181,11 @@ describe('LoginPool', () => {
     template.hasResourceProperties('AWS::Lambda::Permission', { Principal: 'cognito-idp.amazonaws.com', Action: 'lambda:InvokeFunction' });
   });
 
-  it('acepta triggers de otro stack por ARN, con el permiso creado en el stack de la Lambda', () => {
+  it('accepts triggers from another stack by ARN, with the permission created in the function stack', () => {
     const app = new App({ context: { 'aws:cdk:bundling-stacks': [] } });
     const core = testStack({ app, id: 'Core' });
     const service = testStack({ app, id: 'Service' });
-    const arn = 'arn:aws:lambda:eu-west-1:123456789012:function:cuentas-pre-token';
+    const arn = 'arn:aws:lambda:eu-west-1:123456789012:function:accounts-pre-token';
     const login = new LoginPool(core, 'People', { triggers: { preTokenGeneration: arn, preSignUp: arn } });
     login.allowInvoke(new NodeFunction(service, 'Trigger', { entry: handlerEntry }));
 
@@ -196,17 +196,17 @@ describe('LoginPool', () => {
     expect(core.dependencies).not.toContain(service);
   });
 
-  it('limita una aplicación a unos proveedores y la marca para vincular, con LINK_CLIENTS para el trigger de prealta de otro stack', () => {
+  it('limits an application to some providers and marks it for linking, with LINK_CLIENTS for the pre sign-up trigger of another stack', () => {
     const app = new App({ context: { 'aws:cdk:bundling-stacks': [] } });
     const core = testStack({ app, id: 'Core' });
-    const cuentas = testStack({ app, id: 'Cuentas' });
+    const accounts = testStack({ app, id: 'Accounts' });
     const login = new LoginPool(core, 'People', {
       cognitoDomainPrefix: 'acme',
       google: { clientId: 'google-id', clientSecret: SecretValue.unsafePlainText('secret') },
       apple: { clientId: 'com.acme.signin', teamId: 'TEAM', keyId: 'KEY', privateKey: SecretValue.unsafePlainText('key') },
-      triggers: { preSignUp: 'arn:aws:lambda:eu-west-1:123456789012:function:cuentas-pre-signup' },
+      triggers: { preSignUp: 'arn:aws:lambda:eu-west-1:123456789012:function:accounts-pre-signup' },
     });
-    const preSignUp = new NodeFunction(cuentas, 'PreSignUp', { entry: handlerEntry, environment: { LINK_CLIENTS: login.linkClientsJson() } });
+    const preSignUp = new NodeFunction(accounts, 'PreSignUp', { entry: handlerEntry, environment: { LINK_CLIENTS: login.linkClientsJson() } });
     login.allowInvoke(preSignUp);
     const [account, link] = login.addApplications({
       product: null,
@@ -226,29 +226,29 @@ describe('LoginPool', () => {
       AllowedOAuthScopes: ['openid', 'email'],
       CallbackURLs: ['https://account.example.com/security/link'],
     });
-    const variables = Object.values(Template.fromStack(cuentas).findResources('AWS::Lambda::Function'))[0]?.Properties.Environment.Variables;
+    const variables = Object.values(Template.fromStack(accounts).findResources('AWS::Lambda::Function'))[0]?.Properties.Environment.Variables;
     const linkClients = JSON.stringify(variables.LINK_CLIENTS);
     expect(linkClients).toMatch(/PeopleUserPoolClientCommonLink/);
     expect(linkClients).not.toMatch(/PeopleUserPoolClientCommonAccount/);
-    expect(cuentas.dependencies).toContain(core);
-    expect(core.dependencies).not.toContain(cuentas);
+    expect(accounts.dependencies).toContain(core);
+    expect(core.dependencies).not.toContain(accounts);
   });
 
-  it('rechaza un proveedor que el grupo no tiene o que no existe, y proveedores o vincular en las credenciales de aplicación', () => {
+  it('rejects a provider the pool does not have or that does not exist, and providers or linking in client credentials', () => {
     const login = new LoginPool(testStack(), 'People', { google: { clientId: 'google-id', clientSecret: SecretValue.unsafePlainText('secret') } });
     const web = { id: 'web', platform: 'WEB' as const, callbackUrls: ['https://x.example.com/cb'] };
-    expect(() => login.addApplications({ applications: [{ ...web, providers: ['apple'] }] })).toThrow(/pide apple, que el grupo no tiene/);
-    expect(() => login.addApplications({ applications: [{ ...web, providers: ['facebook' as 'google'] }] })).toThrow(/proveedor "facebook" no admitido/);
-    expect(() => login.addApplications({ applications: [{ ...web, providers: [] }] })).toThrow(/al menos un proveedor/);
+    expect(() => login.addApplications({ applications: [{ ...web, providers: ['apple'] }] })).toThrow(/asks for apple, which the pool does not have/);
+    expect(() => login.addApplications({ applications: [{ ...web, providers: ['facebook' as 'google'] }] })).toThrow(/provider "facebook" is not supported/);
+    expect(() => login.addApplications({ applications: [{ ...web, providers: [] }] })).toThrow(/at least one provider/);
     const backend = { id: 'backend', platform: 'SERVER' as const, clientCredentials: true, scopes: ['platform/read'] };
-    expect(() => login.addApplications({ applications: [{ ...backend, providers: ['cognito'] }] })).toThrow(/quita `providers`/);
-    expect(() => login.addApplications({ applications: [{ ...backend, link: true }] })).toThrow(/no pueden ser para vincular/);
+    expect(() => login.addApplications({ applications: [{ ...backend, providers: ['cognito'] }] })).toThrow(/remove `providers`/);
+    expect(() => login.addApplications({ applications: [{ ...backend, link: true }] })).toThrow(/cannot be for linking/);
   });
 
-  it('da permiso de administrar usuarios: consultar, cerrar sesiones, desactivar, activar, borrar y vincular un proveedor', () => {
+  it('grants user administration: look up, sign out, disable, enable, delete and link a provider', () => {
     const stack = testStack();
     const login = new LoginPool(stack, 'People');
-    login.grantManageUsers(new iam.Role(stack, 'Cuentas', { assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com') }));
+    login.grantManageUsers(new iam.Role(stack, 'Accounts', { assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com') }));
     Template.fromStack(stack).hasResourceProperties('AWS::IAM::Policy', {
       PolicyDocument: {
         Statement: [
@@ -267,14 +267,14 @@ describe('LoginPool', () => {
     });
   });
 
-  it('rechaza aplicaciones sin dirección de retorno, con plataforma desconocida o con una dirección relativa sin baseUrl', () => {
+  it('rejects applications without a callback URL, with an unknown platform or with a relative URL without baseUrl', () => {
     const login = new LoginPool(testStack(), 'People');
-    expect(() => login.addApplications({ applications: [{ id: 'web', platform: 'WEB' }] })).toThrow(/al menos una dirección de retorno/);
-    expect(() => login.addApplications({ applications: [{ id: 'tv', platform: 'TVOS' as 'WEB', callbackUrls: ['https://x'] }] })).toThrow(/plataforma "TVOS"/);
-    expect(() => login.addApplications({ applications: [{ id: 'web', platform: 'WEB', callbackUrls: ['/cb'] }] })).toThrow(/no tiene `baseUrl`/);
+    expect(() => login.addApplications({ applications: [{ id: 'web', platform: 'WEB' }] })).toThrow(/at least one callback URL/);
+    expect(() => login.addApplications({ applications: [{ id: 'tv', platform: 'TVOS' as 'WEB', callbackUrls: ['https://x'] }] })).toThrow(/platform "TVOS"/);
+    expect(() => login.addApplications({ applications: [{ id: 'web', platform: 'WEB', callbackUrls: ['/cb'] }] })).toThrow(/has no `baseUrl`/);
   });
 
-  it('acepta otro formato de fichero con un conversor', () => {
+  it('accepts another file format with a mapper', () => {
     const stack = testStack();
     const login = new LoginPool(stack, 'People');
     const applications = login.addApplicationsFromFile(fixture('acme.yaml'), (document) => {

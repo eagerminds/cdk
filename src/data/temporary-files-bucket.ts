@@ -6,45 +6,66 @@ import type * as kms from 'aws-cdk-lib/aws-kms';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import type * as sqs from 'aws-cdk-lib/aws-sqs';
 import { Construct } from 'constructs';
+import { catalog } from '../i18n/language.js';
 import { QueueConsumer } from '../messaging/queue-consumer.js';
 
-/** Los ficheros de un prefijo se borran a los `days` días de crearse. */
+const messages = catalog({
+  en: {
+    emptyFilter: (path: string, name: string) => `${path}: \`${name}\` cannot be empty; remove it.`,
+    noKeys: (path: string) => `${path}: give a prefix (for example, "exports/") or a key pattern.`,
+    leadingSlash: (path: string, keys: string) => `${path}: S3 keys do not start with "/": "${keys}".`,
+    noExpirations: (path: string) => `${path}: give at least one rule in \`expirations\` (for example, { prefix: 'exports/', days: 8 }).`,
+    wildcardPrefix: (path: string, prefix: string) => `${path}: the prefix of a rule does not accept "*": "${prefix}".`,
+    days: (path: string, prefix: string, days: number) => `${path}: the days of "${prefix}" must be an integer from 1, not ${days}.`,
+    duplicate: (path: string, prefix: string) => `${path}: there are two rules for the prefix "${prefix}".`,
+  },
+  es: {
+    emptyFilter: (path: string, name: string) => `${path}: \`${name}\` no puede estar vacío; quítalo.`,
+    noKeys: (path: string) => `${path}: indica un prefijo (por ejemplo, "exports/") o un patrón de claves.`,
+    leadingSlash: (path: string, keys: string) => `${path}: las claves de S3 no empiezan por "/": "${keys}".`,
+    noExpirations: (path: string) => `${path}: indica al menos una regla en \`expirations\` (por ejemplo, { prefix: 'exports/', days: 8 }).`,
+    wildcardPrefix: (path: string, prefix: string) => `${path}: el prefijo de una regla no admite "*": "${prefix}".`,
+    days: (path: string, prefix: string, days: number) => `${path}: los días de "${prefix}" tienen que ser un entero desde 1, no ${days}.`,
+    duplicate: (path: string, prefix: string) => `${path}: hay dos reglas para el prefijo "${prefix}".`,
+  },
+});
+
+/** The files of a prefix are deleted `days` days after they are created. */
 export interface FileExpiration {
-  /** Por ejemplo, `exports/`. Vacío: todo el bucket. */
+  /** For example, `exports/`. Empty: the whole bucket. */
   readonly prefix: string;
-  /** Días enteros, desde 1. */
+  /** Whole days, from 1. */
   readonly days: number;
 }
 
 export interface TemporaryFilesBucketProps {
   readonly bucketName?: string;
-  /** Al menos una regla, por ejemplo `[{ prefix: 'exports/', days: 8 }]`. */
+  /** At least one rule, for example `[{ prefix: 'exports/', days: 8 }]`. */
   readonly expirations: readonly FileExpiration[];
-  /** Clave KMS propia. Por defecto, cifrado gestionado por S3 (SSE-S3). */
+  /** Customer KMS key. Default: S3-managed encryption (SSE-S3). */
   readonly encryptionKey?: kms.IKey;
-  /** Por defecto, se conserva. Para borrarlo, el bucket tiene que estar vacío. */
+  /** Default: kept. To delete it, the bucket must be empty. */
   readonly removalPolicy?: RemovalPolicy;
 }
 
 export interface ObjectCreatedOptions {
-  /** Solo los ficheros cuya clave empieza así (por ejemplo, `exports/`). */
+  /** Only the files whose key starts like this (for example, `exports/`). */
   readonly prefix?: string;
-  /** Solo los ficheros cuya clave acaba así (por ejemplo, `.json`). */
+  /** Only the files whose key ends like this (for example, `.json`). */
   readonly suffix?: string;
-  /** Cola para los avisos que EventBridge no consigue entregar a la cola. */
+  /** Queue for the notifications EventBridge fails to deliver to the queue. */
   readonly deadLetterQueue?: sqs.IQueue;
 }
 
 /**
- * Bucket donde varios servicios dejan ficheros que otro recoge y que se borran solos pasado un tiempo
- * (por ejemplo, las exportaciones de datos: `exports/{exportId}/{servicio}.json`). Va en el stack con
- * estado: privado, cifrado, sin acceso público, solo TLS y sin versiones (lo que caduca se borra de
- * verdad).
+ * A bucket where several services leave files that another one picks up, deleted automatically after a
+ * while (for example, data exports: `exports/{exportId}/{service}.json`). It goes in the stateful stack:
+ * private, encrypted, no public access, TLS only and no versions (what expires is really deleted).
  *
- * Los avisos de ficheros creados van por EventBridge: el bucket solo envía sus eventos al bus
- * `default`, y {@link notifyObjectCreated} crea la regla de cada servicio en el stack de su cola. Así
- * el bucket no apunta a ninguna cola (no hay referencias circulares entre stacks) y varios servicios
- * pueden escuchar prefijos que se solapan, algo que las notificaciones de S3 no admiten.
+ * Notifications of created files go through EventBridge: the bucket only sends its events to the
+ * `default` bus, and {@link notifyObjectCreated} creates each service's rule in its queue's stack. So
+ * the bucket points to no queue (no circular references between stacks) and several services can
+ * listen to overlapping prefixes, which S3 notifications do not support.
  */
 export class TemporaryFilesBucket extends Construct {
   readonly bucket: s3.Bucket;
@@ -53,7 +74,7 @@ export class TemporaryFilesBucket extends Construct {
 
   constructor(scope: Construct, id: string, props: TemporaryFilesBucketProps) {
     super(scope, id);
-    this.expirations = validExpirations(this.node.path, props.expirations);
+    this.expirations = validExpirations(this, props.expirations);
     this.encryptionKey = props.encryptionKey;
 
     this.bucket = new s3.Bucket(this, 'Bucket', {
@@ -76,8 +97,8 @@ export class TemporaryFilesBucket extends Construct {
       ],
       removalPolicy: props.removalPolicy ?? RemovalPolicy.RETAIN,
     });
-    // Directamente en CloudFormation: `eventBridgeEnabled` de la L2 crea una Lambda de recurso propio
-    // para algo que CloudFormation ya sabe hacer.
+    // Directly in CloudFormation: the L2's `eventBridgeEnabled` creates a custom resource Lambda for
+    // something CloudFormation already does.
     (this.bucket.node.defaultChild as s3.CfnBucket).notificationConfiguration = { eventBridgeConfiguration: { eventBridgeEnabled: true } };
   }
 
@@ -90,9 +111,9 @@ export class TemporaryFilesBucket extends Construct {
   }
 
   /**
-   * Permiso para dejar ficheros (`s3:PutObject` y abortar subidas por partes). `keys` es un prefijo
-   * (`exports/`) o, si lleva `*`, un patrón de claves: con `exports/*\/permisos.json` cada servicio
-   * solo puede escribir su propio fichero.
+   * Permission to leave files (`s3:PutObject` and aborting multipart uploads). `keys` is a prefix
+   * (`exports/`) or, with `*`, a key pattern: with `exports/*\/entitlements.json` each service can
+   * only write its own file.
    */
   grantWrite(grantee: iam.IGrantable, keys: string): void {
     const { objects } = this.keyPattern(keys);
@@ -103,9 +124,9 @@ export class TemporaryFilesBucket extends Construct {
   }
 
   /**
-   * Permiso para leer (`s3:GetObject`). Es lo que necesita el rol que firma los enlaces de descarga:
-   * un enlace firmado vale lo que valen los permisos de quien lo firma, y caduca cuando caducan sus
-   * credenciales aunque se pida más tiempo (en una Lambda, unas horas).
+   * Permission to read (`s3:GetObject`). It is what the role that signs download links needs: a signed
+   * link is worth the permissions of whoever signs it, and it expires when their credentials expire
+   * even if more time is asked for (in a Lambda function, a few hours).
    */
   grantRead(grantee: iam.IGrantable, keys: string): void {
     const { objects } = this.keyPattern(keys);
@@ -113,7 +134,7 @@ export class TemporaryFilesBucket extends Construct {
     this.encryptionKey?.grantDecrypt(grantee);
   }
 
-  /** Permiso para borrar (`s3:DeleteObject`) y para listar el prefijo (`s3:ListBucket`), para saber qué borrar. */
+  /** Permission to delete (`s3:DeleteObject`) and to list the prefix (`s3:ListBucket`), to know what to delete. */
   grantDelete(grantee: iam.IGrantable, keys: string): void {
     const { objects, listPrefix } = this.keyPattern(keys);
     grantee.grantPrincipal.addToPrincipalPolicy(new iam.PolicyStatement({ actions: ['s3:DeleteObject'], resources: [this.bucket.arnForObjects(objects)] }));
@@ -121,22 +142,22 @@ export class TemporaryFilesBucket extends Construct {
       new iam.PolicyStatement({
         actions: ['s3:ListBucket'],
         resources: [this.bucket.bucketArn],
-        // Sin prefijo fijo (un patrón que empieza por `*`), todo el bucket: un listado sin prefijo no
-        // tiene `s3:prefix` y la condición lo rechazaría.
+        // Without a fixed prefix (a pattern starting with `*`), the whole bucket: a listing without a
+        // prefix has no `s3:prefix` and the condition would reject it.
         conditions: listPrefix === '' ? undefined : { StringLike: { 's3:prefix': [`${listPrefix}*`] } },
       }),
     );
   }
 
   /**
-   * Avisa a una cola de cada fichero creado, filtrado por prefijo y sufijo. La regla se crea en el
-   * stack de la cola, en el bus `default` (S3 no publica en otro). El mensaje es el evento
-   * `Object Created` de EventBridge: la clave, sin codificar, está en `detail.object.key`.
+   * Notifies a queue of every created file, filtered by prefix and suffix. The rule is created in the
+   * queue's stack, on the `default` bus (S3 publishes to no other). The message is EventBridge's
+   * `Object Created` event: the key, not encoded, is in `detail.object.key`.
    */
   notifyObjectCreated(queue: sqs.IQueue | QueueConsumer, options: ObjectCreatedOptions = {}): events.Rule {
     const { prefix, suffix } = options;
     for (const [name, value] of [['prefix', prefix], ['suffix', suffix]] as const) {
-      if (value !== undefined && value.length === 0) throw new Error(`${this.node.path}: \`${name}\` no puede estar vacío; quítalo.`);
+      if (value !== undefined && value.length === 0) throw new Error(messages(this).emptyFilter(this.node.path, name));
     }
     const scope: Construct = queue;
     const base = `ObjectCreated${Names.uniqueId(this)}`;
@@ -145,7 +166,7 @@ export class TemporaryFilesBucket extends Construct {
 
     const key = keyFilter(prefix, suffix);
     return new events.Rule(scope, id, {
-      description: `Ficheros creados en ${this.node.path}${prefix === undefined ? '' : ` ${prefix}`}${suffix === undefined ? '' : ` *${suffix}`}`,
+      description: `Files created in ${this.node.path}${prefix === undefined ? '' : ` ${prefix}`}${suffix === undefined ? '' : ` *${suffix}`}`,
       eventPattern: {
         source: ['aws.s3'],
         detailType: ['Object Created'],
@@ -156,27 +177,29 @@ export class TemporaryFilesBucket extends Construct {
   }
 
   private keyPattern(keys: string): { objects: string; listPrefix: string } {
-    if (keys.length === 0) throw new Error(`${this.node.path}: indica un prefijo (por ejemplo, "exports/") o un patrón de claves.`);
-    if (keys.startsWith('/')) throw new Error(`${this.node.path}: las claves de S3 no empiezan por "/": "${keys}".`);
+    if (keys.length === 0) throw new Error(messages(this).noKeys(this.node.path));
+    if (keys.startsWith('/')) throw new Error(messages(this).leadingSlash(this.node.path, keys));
     if (!keys.includes('*')) return { objects: `${keys}*`, listPrefix: keys };
     return { objects: keys, listPrefix: keys.slice(0, keys.indexOf('*')) };
   }
 }
 
-function validExpirations(path: string, expirations: readonly FileExpiration[]): readonly FileExpiration[] {
-  if (expirations.length === 0) throw new Error(`${path}: indica al menos una regla en \`expirations\` (por ejemplo, { prefix: 'exports/', days: 8 }).`);
+function validExpirations(scope: Construct, expirations: readonly FileExpiration[]): readonly FileExpiration[] {
+  const text = messages(scope);
+  const path = scope.node.path;
+  if (expirations.length === 0) throw new Error(text.noExpirations(path));
   const seen = new Set<string>();
   for (const { prefix, days } of expirations) {
-    if (prefix.startsWith('/')) throw new Error(`${path}: las claves de S3 no empiezan por "/": "${prefix}".`);
-    if (prefix.includes('*')) throw new Error(`${path}: el prefijo de una regla no admite "*": "${prefix}".`);
-    if (!Number.isInteger(days) || days < 1) throw new Error(`${path}: los días de "${prefix}" tienen que ser un entero desde 1, no ${days}.`);
-    if (seen.has(prefix)) throw new Error(`${path}: hay dos reglas para el prefijo "${prefix}".`);
+    if (prefix.startsWith('/')) throw new Error(text.leadingSlash(path, prefix));
+    if (prefix.includes('*')) throw new Error(text.wildcardPrefix(path, prefix));
+    if (!Number.isInteger(days) || days < 1) throw new Error(text.days(path, prefix, days));
+    if (seen.has(prefix)) throw new Error(text.duplicate(path, prefix));
     seen.add(prefix);
   }
   return [...expirations];
 }
 
-/** Filtro de EventBridge para la clave: prefijo, sufijo o los dos (con un comodín en medio). */
+/** EventBridge filter for the key: prefix, suffix or both (with a wildcard in between). */
 export function keyFilter(prefix: string | undefined, suffix: string | undefined): string[] | undefined {
   if (prefix !== undefined && suffix !== undefined) {
     const literal = (text: string) => text.replace(/[\\*]/g, '\\$&');
