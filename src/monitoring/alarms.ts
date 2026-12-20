@@ -5,25 +5,39 @@ import * as kms from 'aws-cdk-lib/aws-kms';
 import * as sns from 'aws-cdk-lib/aws-sns';
 import * as subscriptions from 'aws-cdk-lib/aws-sns-subscriptions';
 import { Construct, type IConstruct } from 'constructs';
+import { catalog } from '../i18n/language.js';
 
-/** Un constructo que crea sus alarmas recomendadas. */
+const messages = catalog({
+  en: {
+    emailsOrTopic: 'AlarmNotifications: give `emails` or `topic`, one of the two.',
+    noEmails: 'AlarmNotifications: `emails` cannot be empty.',
+    topicName: (stack: string) => `Alarms of ${stack}`,
+  },
+  es: {
+    emailsOrTopic: 'AlarmNotifications: indica `emails` o `topic`, uno de los dos.',
+    noEmails: 'AlarmNotifications: `emails` no puede estar vacío.',
+    topicName: (stack: string) => `Alarmas de ${stack}`,
+  },
+});
+
+/** A construct that creates its recommended alarms. */
 export interface IHasAlarms {
-  /** Las alarmas recomendadas del constructo (vacío si se crearon con `alarms: false`). */
+  /** The construct's recommended alarms (empty if it was created with `alarms: false`). */
   readonly alarms: readonly cloudwatch.Alarm[];
 }
 
-/** Lo común de una alarma: umbral y periodo. */
+/** What every alarm has: threshold and period. */
 export interface AlarmThreshold {
   readonly threshold: number;
-  /** Periodo en el que se agrega la métrica. Por defecto, 5 minutos. */
+  /** Period the metric is aggregated over. Default: 5 minutes. */
   readonly period?: Duration;
-  /** Periodos seguidos por encima del umbral para que salte. Por defecto, 1. */
+  /** Consecutive periods above the threshold that trigger it. Default: 1. */
   readonly evaluationPeriods?: number;
 }
 
 /**
- * Crea una alarma que salta cuando la métrica llega al umbral (`>=`). La falta de datos no es un
- * fallo: una Lambda sin invocaciones o una cola vacía no publican métricas.
+ * Creates an alarm that goes off when the metric reaches the threshold (`>=`). Missing data is not a
+ * failure: a function without invocations or an empty queue publish no metrics.
  */
 export function thresholdAlarm(
   scope: Construct,
@@ -43,25 +57,25 @@ export function thresholdAlarm(
 }
 
 export interface AlarmNotificationsProps {
-  /** Direcciones a las que se envían las alarmas. Se crea un tema de SNS con ellas. */
+  /** Addresses the alarms are sent to. An SNS topic is created with them. */
   readonly emails?: readonly string[];
-  /** Tema de SNS ya creado (por ejemplo, uno de la cuenta en el stack con estado), en lugar de `emails`. */
+  /** An existing SNS topic (for example, an account-wide one in the stateful stack), instead of `emails`. */
   readonly topic?: sns.ITopic;
   /**
-   * Clave KMS para cifrar el tema que se crea. Tiene que permitir a `cloudwatch.amazonaws.com` usarla:
-   * CloudWatch no puede publicar en un tema cifrado con la clave gestionada de SNS (`alias/aws/sns`).
-   * Por defecto, el tema no se cifra (solo lleva el estado de las alarmas) y exige TLS.
+   * KMS key to encrypt the topic that is created. It must let `cloudwatch.amazonaws.com` use it:
+   * CloudWatch cannot publish to a topic encrypted with SNS's managed key (`alias/aws/sns`). Default:
+   * the topic is not encrypted (it only carries the alarms' state) and requires TLS.
    */
   readonly encryptionKey?: kms.IKey;
-  /** Avisar también cuando una alarma vuelve a estar bien. Por defecto, sí. */
+  /** Also notify when an alarm is back to OK. Default: yes. */
   readonly notifyOnOk?: boolean;
-  /** Dónde se buscan las alarmas. Por defecto, en todo el stack. */
+  /** Where the alarms are looked for. Default: the whole stack. */
   readonly scope?: IConstruct;
 }
 
 /**
- * Agrupa las alarmas de un stack y las envía por email (SNS). Recorre el stack al sintetizar, así que
- * también recoge las alarmas que se creen después que este constructo.
+ * Groups a stack's alarms and sends them by email (SNS). It walks the stack on synthesis, so it also
+ * picks up the alarms created after this construct.
  *
  * ```ts
  * new AlarmNotifications(this, 'Alarms', { emails: ['ops@example.com'] });
@@ -72,16 +86,15 @@ export class AlarmNotifications extends Construct {
 
   constructor(scope: Construct, id: string, props: AlarmNotificationsProps) {
     super(scope, id);
-    if ((props.topic === undefined) === (props.emails === undefined)) {
-      throw new Error('AlarmNotifications: indica `emails` o `topic`, uno de los dos.');
-    }
+    const text = messages(this);
+    if ((props.topic === undefined) === (props.emails === undefined)) throw new Error(text.emailsOrTopic);
     if (props.topic !== undefined) {
       this.topic = props.topic;
     } else {
       const emails = props.emails ?? [];
-      if (emails.length === 0) throw new Error('AlarmNotifications: `emails` no puede estar vacío.');
+      if (emails.length === 0) throw new Error(text.noEmails);
       const topic = new sns.Topic(this, 'Topic', {
-        displayName: `Alarmas de ${Stack.of(this).stackName}`,
+        displayName: text.topicName(Stack.of(this).stackName),
         enforceSSL: true,
         masterKey: props.encryptionKey,
       });

@@ -17,72 +17,72 @@ import { fixture, handlerEntry, joined, testStack } from './helpers.js';
 
 const subscriptions = fixture('subscriptions.json');
 const document = JSON.parse(readFileSync(subscriptions, 'utf8')) as SubscriptionsDocument;
-const source = (application: string) => `eagerminds.${application}`;
+const source = (application: string) => `acme.${application}`;
 
 describe('EventSubscriptions', () => {
-  it('crea una regla por cada evento que recibe la aplicación, hacia su cola', () => {
+  it('creates a rule for every event the application receives, to its queue', () => {
     const stack = testStack();
     const bus = new events.EventBus(stack, 'Bus');
     const consumer = new QueueConsumer(stack, 'Events', { consumer: { entry: handlerEntry } });
-    const created = new EventSubscriptions(stack, 'Subscriptions', { bus, subscriptions, application: 'permisos', queue: consumer, source });
+    const created = new EventSubscriptions(stack, 'Subscriptions', { bus, subscriptions, application: 'entitlements', queue: consumer, source });
     const template = Template.fromStack(stack);
 
     expect(created.rules).toHaveLength(3);
     template.resourceCountIs('AWS::Events::Rule', 3);
     template.hasResourceProperties('AWS::Events::Rule', {
       EventBusName: { Ref: Match.stringLikeRegexp('Bus') },
-      EventPattern: { source: ['eagerminds.cuentas'], 'detail-type': ['account.product-started'] },
+      EventPattern: { source: ['acme.accounts'], 'detail-type': ['account.product-started'] },
       Targets: [Match.objectLike({ Arn: { 'Fn::GetAtt': [Match.stringLikeRegexp('EventsQueue'), 'Arn'] } })],
     });
-    template.hasResourceProperties('AWS::Events::Rule', { EventPattern: { source: ['eagerminds.cobros'], 'detail-type': ['purchase.completed'] } });
+    template.hasResourceProperties('AWS::Events::Rule', { EventPattern: { source: ['acme.billing'], 'detail-type': ['purchase.completed'] } });
     template.hasResourceProperties('AWS::SQS::QueuePolicy', {
       PolicyDocument: { Statement: Match.arrayWith([Match.objectLike({ Principal: { Service: 'events.amazonaws.com' }, Action: Match.arrayWith(['sqs:SendMessage']) })]) },
     });
   });
 
-  it('puede quedarse con algunos eventos y usar una cola cualquiera', () => {
+  it('can keep some events and use any queue', () => {
     const stack = testStack();
     const bus = new events.EventBus(stack, 'Bus');
     const queue = new sqs.Queue(stack, 'Queue');
-    new EventSubscriptions(stack, 'Subscriptions', { bus, subscriptions: document, application: 'permisos', queue, events: ['purchase.completed'] });
+    new EventSubscriptions(stack, 'Subscriptions', { bus, subscriptions: document, application: 'entitlements', queue, events: ['purchase.completed'] });
     const template = Template.fromStack(stack);
     template.resourceCountIs('AWS::Events::Rule', 1);
-    template.hasResourceProperties('AWS::Events::Rule', { EventPattern: { source: ['cobros'], 'detail-type': ['purchase.completed'] } });
+    template.hasResourceProperties('AWS::Events::Rule', { EventPattern: { source: ['billing'], 'detail-type': ['purchase.completed'] } });
   });
 
-  it('avisa si la aplicación no recibe nada', () => {
+  it('warns if the application receives nothing', () => {
     const stack = testStack();
-    new EventSubscriptions(stack, 'Subscriptions', { bus: new events.EventBus(stack, 'Bus'), subscriptions, application: 'cuentas', queue: new sqs.Queue(stack, 'Queue') });
-    Annotations.fromStack(stack).hasWarning('*', Match.stringLikeRegexp('no recibe ningún evento'));
+    new EventSubscriptions(stack, 'Subscriptions', { bus: new events.EventBus(stack, 'Bus'), subscriptions, application: 'accounts', queue: new sqs.Queue(stack, 'Queue') });
+    Annotations.fromStack(stack).hasWarning('*', Match.stringLikeRegexp('receives no events'));
   });
 
-  it('falla al sintetizar si la aplicación o el evento no existen', () => {
-    expect(() => receivedEvents(document, 'facturas')).toThrow(/"facturas" no está en el contrato/);
-    expect(() => receivedEvents(document, 'permisos', ['grant.created'])).toThrow(/no recibe el evento grant.created/);
+  it('fails on synthesis if the application or the event does not exist', () => {
+    expect(() => receivedEvents(document, 'invoices')).toThrow(/"invoices" is not in the event contract/);
+    expect(() => receivedEvents(document, 'entitlements', ['grant.created'])).toThrow(/does not receive the event grant.created/);
   });
 
-  it('falla si el emisor no existe o no envía el evento', () => {
+  it('fails if the sender does not exist or does not send the event', () => {
     const broken = {
       ...document,
-      applications: { ...document.applications, uso: { sends: [], receives: [{ event: 'purchase.refunded', from: 'pagos' }] } },
+      applications: { ...document.applications, usage: { sends: [], receives: [{ event: 'purchase.refunded', from: 'payments' }] } },
     };
-    expect(() => receivedEvents(broken, 'uso')).toThrow(/de "pagos", que no está en el contrato/);
-    const notSent = { ...document, applications: { ...document.applications, uso: { sends: [], receives: [{ event: 'account.created', from: 'cuentas' }] } } };
-    expect(() => receivedEvents(notSent, 'uso')).toThrow(/"cuentas" no lo envía/);
+    expect(() => receivedEvents(broken, 'usage')).toThrow(/from "payments", which is not in the contract/);
+    const notSent = { ...document, applications: { ...document.applications, usage: { sends: [], receives: [{ event: 'account.created', from: 'accounts' }] } } };
+    expect(() => receivedEvents(notSent, 'usage')).toThrow(/"accounts" does not send it/);
   });
 
-  it('rechaza otro formato del fichero', () => {
-    expect(() => readSubscriptions({ ...document, format: 'contractfirst/subscriptions/v2' })).toThrow(/formato "contractfirst\/subscriptions\/v2" no admitido/);
+  it('rejects another file format', () => {
+    expect(() => readSubscriptions({ ...document, format: 'contractfirst/subscriptions/v2' })).toThrow(/format "contractfirst\/subscriptions\/v2" is not supported/);
   });
 });
 
 describe('EventForwarding', () => {
   const destinations: ForwardingDestination[] = [
-    { id: 'tienda', accounts: { dev: '111111111111', pre: '222222222222', prod: '333333333333' } },
-    { id: 'otro', accounts: { prod: '444444444444' } },
+    { id: 'shop', accounts: { dev: '111111111111', pre: '222222222222', prod: '333333333333' } },
+    { id: 'other', accounts: { prod: '444444444444' } },
   ];
 
-  it('reenvía al bus del mismo entorno de cada destino, filtrando por el campo del evento', () => {
+  it('forwards to the bus of the same environment of each destination, filtering by the event field', () => {
     const stack = testStack();
     const bus = new events.EventBus(stack, 'Bus');
     const forwarding = new EventForwarding(stack, 'Forwarding', {
@@ -90,41 +90,41 @@ describe('EventForwarding', () => {
       environment: 'dev',
       destinations,
       field: 'meta.productIds',
-      subscriptions: { document: subscriptions, application: 'productos', source },
+      subscriptions: { document: subscriptions, application: 'products', source },
     });
     const template = Template.fromStack(stack);
 
     expect(forwarding.rules).toHaveLength(1);
     template.hasResourceProperties('AWS::Events::Rule', {
       EventPattern: {
-        source: ['eagerminds.permisos', 'eagerminds.cobros'],
+        source: ['acme.entitlements', 'acme.billing'],
         'detail-type': ['entitlements.changed', 'purchase.completed'],
-        detail: { meta: { productIds: ['tienda'] } },
+        detail: { meta: { productIds: ['shop'] } },
       },
       Targets: [Match.objectLike({ Arn: joined(/:111111111111:event-bus\/default$/) })],
     });
     const json = JSON.stringify(template.toJSON());
     expect(json).not.toContain('222222222222');
     expect(json).not.toContain('333333333333');
-    Annotations.fromStack(stack).hasInfo('*', Match.stringLikeRegexp('otro no tiene cuenta en el entorno dev'));
+    Annotations.fromStack(stack).hasInfo('*', Match.stringLikeRegexp('other has no account in the dev environment'));
   });
 
-  it('acepta una lista de eventos y otro bus de destino', () => {
+  it('accepts a list of events and another destination bus', () => {
     const stack = testStack();
     new EventForwarding(stack, 'Forwarding', {
       bus: new events.EventBus(stack, 'Bus'),
       environment: 'prod',
-      destinations: [{ id: 'otro', accounts: { prod: '444444444444' }, busName: 'products', values: ['otro', 'otro-pro'] }],
+      destinations: [{ id: 'other', accounts: { prod: '444444444444' }, busName: 'products', values: ['other', 'other-pro'] }],
       field: 'meta.productIds',
       events: ['purchase.completed'],
     });
     Template.fromStack(stack).hasResourceProperties('AWS::Events::Rule', {
-      EventPattern: { 'detail-type': ['purchase.completed'], detail: { meta: { productIds: ['otro', 'otro-pro'] } } },
+      EventPattern: { 'detail-type': ['purchase.completed'], detail: { meta: { productIds: ['other', 'other-pro'] } } },
       Targets: [Match.objectLike({ Arn: joined(/:444444444444:event-bus\/products$/) })],
     });
   });
 
-  it('rechaza una cuenta mal escrita', () => {
+  it('rejects a mistyped account', () => {
     const stack = testStack();
     expect(
       () =>
@@ -134,22 +134,22 @@ describe('EventForwarding', () => {
           destinations: [{ id: 'x', accounts: { dev: '123' } }],
           field: 'meta.productIds',
         }),
-    ).toThrow(/no es válida/);
+    ).toThrow(/is not valid/);
   });
 });
 
 describe('AcceptEventsFrom', () => {
-  it('deja a la cuenta indicada enviar eventos al bus, con los source dados', () => {
+  it('lets the given account send events to the bus, with the given sources', () => {
     const stack = testStack();
     const bus = events.EventBus.fromEventBusName(stack, 'Default', 'default');
-    new AcceptEventsFrom(stack, 'Platform', { bus, account: '999999999999', sources: ['eagerminds.permisos'] });
+    new AcceptEventsFrom(stack, 'Platform', { bus, account: '999999999999', sources: ['acme.entitlements'] });
     Template.fromStack(stack).hasResourceProperties('AWS::Events::EventBusPolicy', {
       EventBusName: 'default',
       Statement: {
         Effect: 'Allow',
         Principal: { AWS: joined(/^arn:.*:iam::999999999999:root$/) },
         Action: 'events:PutEvents',
-        Condition: { StringEquals: { 'events:source': ['eagerminds.permisos'] } },
+        Condition: { StringEquals: { 'events:source': ['acme.entitlements'] } },
       },
     });
   });

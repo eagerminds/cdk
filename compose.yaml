@@ -1,10 +1,10 @@
-# Entorno de desarrollo de @eager-minds/cdk: Node.js 26 en Docker (Dockerfile), sin nada más en la máquina.
+# Development environment of @eager-minds/cdk: Node.js 26 in Docker (Dockerfile), with nothing else on the machine.
 #
 #   docker compose run --rm node npm ci
 #   docker compose run --rm node npm run verify
 #
-# node_modules va en su propio volumen: los binarios de Linux (esbuild) no pisan los de la máquina si
-# también se usa Node fuera. La CI no usa este fichero, sino los workflows de eagerminds/ci-cd.
+# node_modules goes in its own volume: the Linux binaries (esbuild) do not overwrite the machine's if
+# Node is also used outside. CI does not use this file, but the eagerminds/ci-cd workflows.
 services:
   node:
     build: .

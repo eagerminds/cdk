@@ -1,6 +1,6 @@
-# Actualizaciones semanales de las dependencias de npm y de las actions de los workflows. Las de
-# desarrollo van en un grupo, para que aws-cdk-lib y constructs suban juntas. Los rangos peer de
-# package.json no los toca: se suben a mano cuando un constructo necesita una versión nueva.
+# Weekly updates of the npm dependencies and of the workflows' actions. Development ones go in a group,
+# so aws-cdk-lib and constructs move up together. It does not touch the peer ranges of package.json:
+# they are raised by hand when a construct needs a new version.
 version: 2
 updates:
   - package-ecosystem: npm

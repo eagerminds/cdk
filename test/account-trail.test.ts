@@ -5,7 +5,7 @@ import { AccountTrail, apiCallEventPattern, QueueConsumer } from '../src/index.j
 import { handlerEntry, testStack } from './helpers.js';
 
 describe('AccountTrail', () => {
-  it('crea un registro multirregión de los eventos de escritura, con validación, en un bucket privado y cifrado que caduca', () => {
+  it('creates a multi-region trail of write events, with validation, in a private, encrypted bucket that expires', () => {
     const stack = testStack();
     new AccountTrail(stack, 'Trail');
     const template = Template.fromStack(stack);
@@ -34,21 +34,21 @@ describe('AccountTrail', () => {
     }
   });
 
-  it('con una clave propia cifra los registros con KMS, y puede incluir las llamadas de lectura y otra retención', () => {
+  it('with a customer key it encrypts the logs with KMS, and it can include read calls and another retention', () => {
     const stack = testStack();
     new AccountTrail(stack, 'Trail', { encryptionKey: new kms.Key(stack, 'Key'), readEvents: true, retentionDays: 30 });
     const template = Template.fromStack(stack);
     template.hasResourceProperties('AWS::CloudTrail::Trail', { KMSKeyId: Match.anyValue(), EventSelectors: [{ IncludeManagementEvents: true, ReadWriteType: 'All' }] });
     template.hasResourceProperties('AWS::S3::Bucket', { LifecycleConfiguration: { Rules: [Match.objectLike({ ExpirationInDays: 30 })] } });
-    expect(() => new AccountTrail(stack, 'Bad', { retentionDays: 0 })).toThrow(/entero desde 1/);
+    expect(() => new AccountTrail(stack, 'Bad', { retentionDays: 0 })).toThrow(/integer from 1/);
   });
 });
 
 describe('apiCallEventPattern', () => {
-  it('lleva las llamadas a Cognito que apunta CloudTrail a la cola de un servicio', () => {
+  it('brings the Cognito calls CloudTrail records to a service queue', () => {
     const stack = testStack();
-    const cuentas = new QueueConsumer(stack, 'CognitoChanges', { consumer: { entry: handlerEntry } });
-    cuentas.addEventRule('Rule', {
+    const accounts = new QueueConsumer(stack, 'CognitoChanges', { consumer: { entry: handlerEntry } });
+    accounts.addEventRule('Rule', {
       eventPattern: apiCallEventPattern({ service: 'cognito-idp', eventNames: ['ChangePassword', 'VerifyUserAttribute', 'SetUserMFAPreference'] }),
     });
     Template.fromStack(stack).hasResourceProperties('AWS::Events::Rule', {
@@ -61,13 +61,13 @@ describe('apiCallEventPattern', () => {
     });
   });
 
-  it('acepta más filtros sobre detail y rechaza un servicio con su dominio o sin llamadas', () => {
+  it('accepts more filters on detail and rejects a service with its domain or without calls', () => {
     expect(apiCallEventPattern({ service: 's3', eventNames: ['PutBucketPolicy'], detail: { errorCode: [{ exists: false }] } }).detail).toEqual({
       errorCode: [{ exists: false }],
       eventSource: ['s3.amazonaws.com'],
       eventName: ['PutBucketPolicy'],
     });
-    expect(() => apiCallEventPattern({ service: 'cognito-idp.amazonaws.com', eventNames: ['ChangePassword'] })).toThrow(/sin ".amazonaws.com"/);
-    expect(() => apiCallEventPattern({ service: 'kms', eventNames: [] })).toThrow(/al menos una llamada/);
+    expect(() => apiCallEventPattern({ service: 'cognito-idp.amazonaws.com', eventNames: ['ChangePassword'] })).toThrow(/without ".amazonaws.com"/);
+    expect(() => apiCallEventPattern({ service: 'kms', eventNames: [] })).toThrow(/at least one call/);
   });
 });

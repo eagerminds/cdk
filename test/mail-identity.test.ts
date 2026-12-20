@@ -9,7 +9,7 @@ import { MailContactList, MailDnsRole, MailIdentity, QueueConsumer } from '../sr
 import { actions, crossStackReference, handlerEntry, testStack } from './helpers.js';
 
 describe('MailIdentity', () => {
-  it('crea la identidad con DKIM, MAIL FROM y DMARC en una zona de la cuenta', () => {
+  it('creates the identity with DKIM, MAIL FROM and DMARC in a zone of the account', () => {
     const stack = testStack();
     const zone = route53.HostedZone.fromHostedZoneAttributes(stack, 'Zone', { hostedZoneId: 'Z1', zoneName: 'example.com' });
     new MailIdentity(stack, 'Mail', { domain: 'example.com', zone, dmarc: { reportEmail: 'dmarc@example.com' } });
@@ -28,7 +28,7 @@ describe('MailIdentity', () => {
     );
   });
 
-  it('crea los registros en la zona de otra cuenta con su rol', () => {
+  it('creates the records in the zone of another account with its role', () => {
     const stack = testStack();
     new MailIdentity(stack, 'Mail', {
       domain: 'acme.com',
@@ -49,7 +49,7 @@ describe('MailIdentity', () => {
     template.resourceCountIs('AWS::Route53::RecordSet', 0);
   });
 
-  it('envía entregas, rebotes, quejas y bajas a una cola con un conjunto de configuración', () => {
+  it('sends deliveries, bounces, complaints and unsubscribes to a queue with a configuration set', () => {
     const stack = testStack();
     const zone = route53.HostedZone.fromHostedZoneAttributes(stack, 'Zone', { hostedZoneId: 'Z1', zoneName: 'example.com' });
     const mail = new MailIdentity(stack, 'Mail', { domain: 'example.com', zone, feedback: { queue: new sqs.Queue(stack, 'Feedback') } });
@@ -66,10 +66,10 @@ describe('MailIdentity', () => {
     });
   });
 
-  it('envía los eventos al bus default y los lleva a la cola de un servicio con una regla en su stack', () => {
+  it('sends the events to the default bus and brings them to a service queue with a rule in its stack', () => {
     const app = new App({ context: { 'aws:cdk:bundling-stacks': [] } });
     const core = testStack({ app, id: 'Core' });
-    const notifications = testStack({ app, id: 'Notificaciones' });
+    const notifications = testStack({ app, id: 'Notifications' });
     const zone = route53.HostedZone.fromHostedZoneAttributes(core, 'Zone', { hostedZoneId: 'Z1', zoneName: 'example.com' });
     const mail = new MailIdentity(core, 'Mail', { domain: 'example.com', zone, feedback: { bus: events.EventBus.fromEventBusName(core, 'Default', 'default') } });
     const consumer = new QueueConsumer(notifications, 'SesEvents', { consumer: { entry: handlerEntry } });
@@ -91,14 +91,14 @@ describe('MailIdentity', () => {
     expect(core.dependencies).not.toContain(notifications);
   });
 
-  it('notifyFeedback necesita los eventos en EventBridge', () => {
+  it('notifyFeedback needs the events on EventBridge', () => {
     const stack = testStack();
     const zone = route53.HostedZone.fromHostedZoneAttributes(stack, 'Zone', { hostedZoneId: 'Z1', zoneName: 'example.com' });
     const mail = new MailIdentity(stack, 'Mail', { domain: 'example.com', zone, feedback: { queue: new sqs.Queue(stack, 'Feedback') } });
-    expect(() => mail.notifyFeedback(new sqs.Queue(stack, 'Other'))).toThrow(/no van a EventBridge/);
+    expect(() => mail.notifyFeedback(new sqs.Queue(stack, 'Other'))).toThrow(/do not go to EventBridge/);
   });
 
-  it('crea la lista de contactos con un tema por producto sin apuntar por defecto, y da permiso de gestionar contactos y de enviar con ella', () => {
+  it('creates the contact list with one topic per product, unsubscribed by default, and grants managing contacts and sending with it', () => {
     const stack = testStack();
     const zone = route53.HostedZone.fromHostedZoneAttributes(stack, 'Zone', { hostedZoneId: 'Z1', zoneName: 'example.com' });
     const mail = new MailIdentity(stack, 'Mail', {
@@ -127,7 +127,7 @@ describe('MailIdentity', () => {
       },
     });
     const statements = Object.values(template.findResources('AWS::IAM::Policy')).flatMap((policy) => policy.Properties.PolicyDocument.Statement);
-    // Con o sin feature flags, el ARN puede ir literal o como Fn::Join con la partición.
+    // With or without feature flags, the ARN can be literal or an Fn::Join with the partition.
     const contactList = /:ses:eu-west-1:123456789012:contact-list\/example"/;
     const send = statements.find((statement) => [statement.Action].flat().includes('ses:SendEmail'));
     expect(JSON.stringify(send.Resource)).toMatch(contactList);
@@ -136,25 +136,25 @@ describe('MailIdentity', () => {
     expect(JSON.stringify(manage.Resource)).toMatch(contactList);
   });
 
-  it('rechaza una lista sin temas, con temas repetidos o con nombres no válidos, y gestionar contactos sin lista', () => {
+  it('rejects a list without topics, with repeated topics or with invalid names, and managing contacts without a list', () => {
     const stack = testStack();
-    expect(() => new MailContactList(stack, 'A', { contactListName: 'x', topics: [] })).toThrow(/al menos un tema/);
-    expect(() => new MailContactList(stack, 'B', { contactListName: 'x', topics: [{ name: 'a', displayName: 'A' }, { name: 'a', displayName: 'A' }] })).toThrow(/repetido/);
-    expect(() => new MailContactList(stack, 'C', { contactListName: 'con espacios', topics: [{ name: 'a', displayName: 'A' }] })).toThrow(/solo admite/);
+    expect(() => new MailContactList(stack, 'A', { contactListName: 'x', topics: [] })).toThrow(/at least one topic/);
+    expect(() => new MailContactList(stack, 'B', { contactListName: 'x', topics: [{ name: 'a', displayName: 'A' }, { name: 'a', displayName: 'A' }] })).toThrow(/is repeated/);
+    expect(() => new MailContactList(stack, 'C', { contactListName: 'with spaces', topics: [{ name: 'a', displayName: 'A' }] })).toThrow(/only accepts/);
     const zone = route53.HostedZone.fromHostedZoneAttributes(stack, 'Zone', { hostedZoneId: 'Z1', zoneName: 'example.com' });
     const mail = new MailIdentity(stack, 'Mail', { domain: 'example.com', zone });
-    expect(() => mail.grantManageContacts(new iam.Role(stack, 'R', { assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com') }))).toThrow(/no tiene lista de contactos/);
+    expect(() => mail.grantManageContacts(new iam.Role(stack, 'R', { assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com') }))).toThrow(/has no contact list/);
   });
 
-  it('feedback necesita una cola o un bus, y no va con otro conjunto de configuración', () => {
+  it('feedback needs a queue or a bus, and does not go with another configuration set', () => {
     const stack = testStack();
     const zone = route53.HostedZone.fromHostedZoneAttributes(stack, 'Zone', { hostedZoneId: 'Z1', zoneName: 'example.com' });
-    expect(() => new MailIdentity(stack, 'A', { domain: 'example.com', zone, feedback: {} })).toThrow(/`queue` o `bus`/);
+    expect(() => new MailIdentity(stack, 'A', { domain: 'example.com', zone, feedback: {} })).toThrow(/`queue` or `bus`/);
   });
 });
 
 describe('MailDnsRole', () => {
-  it('solo deja tocar los registros de correo de los dominios indicados', () => {
+  it('only lets the role touch the mail records of the given domains', () => {
     const stack = testStack();
     const hostedZone = route53.HostedZone.fromHostedZoneAttributes(stack, 'Zone', { hostedZoneId: 'ZACME', zoneName: 'acme.com' });
     new MailDnsRole(stack, 'MailDns', { hostedZone, trustedAccount: '111111111111' });

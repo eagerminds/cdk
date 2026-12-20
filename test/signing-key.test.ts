@@ -15,7 +15,7 @@ function keyPolicy(template: Template) {
 }
 
 describe('SigningKey', () => {
-  it('crea una clave Ed25519 de firma, con 30 días de espera y retención', () => {
+  it('creates an Ed25519 signing key, with a 30-day waiting period and retention', () => {
     const stack = testStack();
     new SigningKey(stack, 'Key', { alias: 'license-signing' });
     const template = Template.fromStack(stack);
@@ -26,19 +26,19 @@ describe('SigningKey', () => {
     template.hasResourceProperties('AWS::KMS::Alias', { AliasName: 'alias/license-signing' });
   });
 
-  it('cualquiera de la cuenta lee la clave pública, y solo los firmantes firman', () => {
+  it('anyone in the account reads the public key, and only the signers sign', () => {
     const stack = testStack();
-    new SigningKey(stack, 'Key', { signers: ['arn:aws:iam::123456789012:role/permisos-*'] });
+    new SigningKey(stack, 'Key', { signers: ['arn:aws:iam::123456789012:role/entitlements-*'] });
     const statements = keyPolicy(Template.fromStack(stack));
     const read = statements.find((statement) => statement.Sid === 'ReadPublicKeyFromAccount');
     expect(read?.Condition).toEqual({ StringEquals: { 'kms:CallerAccount': '123456789012' } });
     const deny = statements.find((statement) => statement.Sid === 'OnlySignersCanSign');
     expect(deny?.Effect).toBe('Deny');
     expect(deny?.Action).toBe('kms:Sign');
-    expect(deny?.Condition).toEqual({ ArnNotLike: { 'aws:PrincipalArn': ['arn:aws:iam::123456789012:role/permisos-*'] } });
+    expect(deny?.Condition).toEqual({ ArnNotLike: { 'aws:PrincipalArn': ['arn:aws:iam::123456789012:role/entitlements-*'] } });
   });
 
-  it('un rol del mismo stack con permiso de firmar se añade a los firmantes', () => {
+  it('a role in the same stack with permission to sign is added to the signers', () => {
     const stack = testStack();
     const key = new SigningKey(stack, 'Key');
     const role = new iam.Role(stack, 'Signer', { assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com') });
@@ -51,20 +51,20 @@ describe('SigningKey', () => {
     template.hasResourceProperties('AWS::IAM::Policy', { PolicyDocument: { Statement: [Match.objectLike({ Action: 'kms:Sign' })] } });
   });
 
-  it('sin firmantes, la denegación deja fuera a todos menos al usuario raíz', () => {
+  it('without signers, the deny leaves out everyone but the root user', () => {
     const stack = testStack();
     new SigningKey(stack, 'Key');
     const deny = keyPolicy(Template.fromStack(stack)).find((statement) => statement.Sid === 'OnlySignersCanSign');
     expect(JSON.stringify(deny?.Condition)).toContain(':iam::123456789012:root');
   });
 
-  it('un rol de otro stack no se añade solo: avisa de que tiene que ir en signers', () => {
+  it('a role in another stack is not added automatically: it warns that it must go in signers', () => {
     const app = new App();
     const core = testStack({ app, id: 'Core' });
     const service = testStack({ app, id: 'Service' });
     const key = new SigningKey(core, 'Key');
     key.grantSign(new iam.Role(service, 'Signer', { assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com') }));
-    Annotations.fromStack(core).hasInfo('*', Match.stringLikeRegexp('solo podrá firmar si su ARN está en `signers`'));
+    Annotations.fromStack(core).hasInfo('*', Match.stringLikeRegexp('can only sign if its ARN is in `signers`'));
     expect(core.dependencies).not.toContain(service);
   });
 });

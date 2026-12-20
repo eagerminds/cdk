@@ -6,76 +6,94 @@ import type * as kms from 'aws-cdk-lib/aws-kms';
 import * as sources from 'aws-cdk-lib/aws-lambda-event-sources';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
 import { Construct } from 'constructs';
+import { catalog } from '../i18n/language.js';
 import { NodeFunction, type NodeFunctionOptions } from '../lambda/node-function.js';
 import { thresholdAlarm, type IHasAlarms } from '../monitoring/alarms.js';
 
+const messages = catalog({
+  en: {
+    maxReceiveCount: (path: string) => `${path}: \`maxReceiveCount\` must be at least 1.`,
+    fifoGroup: (path: string, id: string) => `${path}: a FIFO queue needs \`messageGroupId\` in the rule ${id}.`,
+    importedKey: 'The queue\'s KMS key is imported: its policy must let events.amazonaws.com use kms:Decrypt and kms:GenerateDataKey.',
+    deadLetterAlarm: (path: string) => `Messages in the dead-letter queue of ${path}`,
+    oldestMessageAlarm: (path: string) => `Stuck messages in ${path}`,
+  },
+  es: {
+    maxReceiveCount: (path: string) => `${path}: \`maxReceiveCount\` tiene que ser al menos 1.`,
+    fifoGroup: (path: string, id: string) => `${path}: una cola FIFO necesita \`messageGroupId\` en la regla ${id}.`,
+    importedKey: 'La clave KMS de la cola es importada: su política tiene que dejar a events.amazonaws.com usar kms:Decrypt y kms:GenerateDataKey.',
+    deadLetterAlarm: (path: string) => `Mensajes en la cola de fallidos de ${path}`,
+    oldestMessageAlarm: (path: string) => `Mensajes atascados en ${path}`,
+  },
+});
+
 export interface QueueConsumerAlarmOptions {
-  /** Mensajes en la cola de fallidos para que salte. Por defecto, 1. */
+  /** Messages in the dead-letter queue that trigger it. Default: 1. */
   readonly deadLetterMessages?: number;
-  /** Antigüedad del mensaje más viejo de la cola a partir de la que salta. Por defecto, 15 minutos. */
+  /** Age of the oldest message in the queue that triggers it. Default: 15 minutes. */
   readonly oldestMessageAge?: Duration;
 }
 
-/** Una regla de EventBridge que lleva eventos a la cola. */
+/** An EventBridge rule that brings events to the queue. */
 export interface QueueEventRuleOptions {
   /**
-   * Los eventos que lleva. Para las llamadas a un servicio de AWS que apunta CloudTrail,
+   * The events it brings. For the calls to an AWS service that CloudTrail records,
    * {@link apiCallEventPattern}.
    */
   readonly eventPattern: events.EventPattern;
-  /** El bus. Por defecto, el `default` de la cuenta, donde llegan los eventos de AWS. */
+  /** The bus. Default: the account's `default` one, where AWS events arrive. */
   readonly eventBus?: events.IEventBus;
   readonly description?: string;
-  /** Cola para los eventos que EventBridge no consigue entregar a la cola. */
+  /** Queue for the events EventBridge fails to deliver to the queue. */
   readonly deadLetterQueue?: sqs.IQueue;
-  /** Grupo de mensajes, obligatorio en una cola FIFO. */
+  /** Message group, required in a FIFO queue. */
   readonly messageGroupId?: string;
 }
 
 export interface QueueConsumerProps {
   /**
-   * La Lambda que procesa la cola. Con `secureParameters`, puede leer parámetros SecureString con su
-   * clave KMS (por ejemplo, la clave de un API externo).
+   * The function that processes the queue. With `secureParameters`, it can read SecureString
+   * parameters with their KMS key (for example, an external API's key).
    */
   readonly consumer: NodeFunctionOptions;
-  /** Nombre de la cola. Por defecto, uno generado. */
+  /** Queue name. Default: a generated one. */
   readonly queueName?: string;
-  /** Veces que se entrega un mensaje antes de pasar a la cola de fallidos. Por defecto, 5. */
+  /** Times a message is delivered before it moves to the dead-letter queue. Default: 5. */
   readonly maxReceiveCount?: number;
-  /** Mensajes por invocación (1 a 10 000). Por defecto, 10. */
+  /** Messages per invocation (1 to 10,000). Default: 10. */
   readonly batchSize?: number;
-  /** Cuánto espera Lambda a juntar un lote. Por defecto, nada. */
+  /** How long Lambda waits to gather a batch. Default: none. */
   readonly maxBatchingWindow?: Duration;
-  /** Invocaciones simultáneas como máximo (2 a 1000). Por defecto, sin límite. */
+  /** Maximum concurrent invocations (2 to 1000). Default: no limit. */
   readonly maxConcurrency?: number;
-  /** Tiempo de invisibilidad. Por defecto, seis veces el tiempo máximo del consumidor, como recomienda AWS. */
+  /** Visibility timeout. Default: six times the consumer's timeout, as AWS recommends. */
   readonly visibilityTimeout?: Duration;
-  /** Cuánto se guardan los mensajes en la cola. Por defecto, 4 días; en la de fallidos, 14. */
+  /** How long messages are kept in the queue. Default: 4 days; in the dead-letter queue, 14. */
   readonly retentionPeriod?: Duration;
-  /** Cola FIFO. Por defecto, estándar. */
+  /** FIFO queue. Default: standard. */
   readonly fifo?: boolean;
   /**
-   * Clave KMS propia. Por defecto, el cifrado de SQS: EventBridge y SNS pueden enviar a la cola sin
-   * permisos sobre una clave.
+   * Customer KMS key. Default: SQS encryption, so EventBridge and SNS can send to the queue without
+   * permissions on a key.
    */
   readonly encryptionKey?: kms.IKey;
-  /** Alarmas recomendadas (mensajes en la de fallidos, mensajes atascados y las del consumidor). Por defecto, se crean. */
+  /** Recommended alarms (messages in the dead-letter queue, stuck messages and the consumer's). Default: created. */
   readonly alarms?: boolean | QueueConsumerAlarmOptions;
-  /** Reglas de EventBridge que llevan eventos a la cola, por defecto en el bus `default` ({@link QueueConsumer.addEventRule}). */
+  /** EventBridge rules that bring events to the queue, by default on the `default` bus ({@link QueueConsumer.addEventRule}). */
   readonly eventRules?: readonly QueueEventRuleOptions[];
 }
 
 /**
- * Cola de SQS cifrada, con su cola de fallidos (DLQ), y la Lambda que la procesa con respuesta
- * parcial por lotes (`ReportBatchItemFailures`): solo se reintentan los mensajes que fallan.
+ * An encrypted SQS queue, with its dead-letter queue (DLQ), and the function that processes it with
+ * partial batch responses (`ReportBatchItemFailures`): only the messages that fail are retried.
  *
  * ```ts
  * const events = new QueueConsumer(this, 'Events', { consumer: { entry: 'src/entry/consumer.ts' } });
  * ```
  *
- * Los eventos llegan a la cola desde las suscripciones del contrato ({@link EventSubscriptions}), los
- * avisos de un bucket ({@link TemporaryFilesBucket.notifyObjectCreated}), los de SES
- * ({@link MailIdentity.notifyFeedback}) o una regla propia del bus `default` (`eventRules`).
+ * Events reach the queue from the contract's subscriptions ({@link EventSubscriptions}), a bucket's
+ * notifications ({@link TemporaryFilesBucket.notifyObjectCreated}), SES's
+ * ({@link MailIdentity.notifyFeedback}) or a rule of its own on the `default` bus (`eventRules`).
  */
 export class QueueConsumer extends Construct implements IHasAlarms {
   readonly queue: sqs.Queue;
@@ -90,7 +108,7 @@ export class QueueConsumer extends Construct implements IHasAlarms {
   constructor(scope: Construct, id: string, props: QueueConsumerProps) {
     super(scope, id);
     const maxReceiveCount = props.maxReceiveCount ?? 5;
-    if (maxReceiveCount < 1) throw new Error(`${this.node.path}: \`maxReceiveCount\` tiene que ser al menos 1.`);
+    if (maxReceiveCount < 1) throw new Error(messages(this).maxReceiveCount(this.node.path));
     const consumerTimeout = props.consumer.timeout ?? Duration.seconds(10);
     const encryption = props.encryptionKey === undefined ? sqs.QueueEncryption.SQS_MANAGED : sqs.QueueEncryption.KMS;
     const fifo = props.fifo === true ? true : undefined;
@@ -137,14 +155,14 @@ export class QueueConsumer extends Construct implements IHasAlarms {
           this,
           'DeadLetterAlarm',
           this.deadLetterQueue.metricApproximateNumberOfMessagesVisible({ period, statistic: 'Maximum' }),
-          `Mensajes en la cola de fallidos de ${this.node.path}`,
+          messages(this).deadLetterAlarm(this.node.path),
           { threshold: options.deadLetterMessages ?? 1 },
         ),
         thresholdAlarm(
           this,
           'OldestMessageAlarm',
           this.queue.metricApproximateAgeOfOldestMessage({ period, statistic: 'Maximum' }),
-          `Mensajes atascados en ${this.node.path}`,
+          messages(this).oldestMessageAlarm(this.node.path),
           { threshold: (options.oldestMessageAge ?? Duration.minutes(15)).toSeconds(), evaluationPeriods: 2 },
         ),
       );
@@ -154,16 +172,16 @@ export class QueueConsumer extends Construct implements IHasAlarms {
   }
 
   /**
-   * Lleva a la cola los eventos de un patrón, con una regla del bus `default` (u otro): por ejemplo,
-   * las llamadas a Cognito que apunta CloudTrail. La política de la cola deja enviar a esa regla y,
-   * con una clave KMS propia de este stack, la de la clave deja cifrar a EventBridge.
+   * Brings the events of a pattern to the queue, with a rule on the `default` bus (or another): for
+   * example, the calls to Cognito that CloudTrail records. The queue's policy lets that rule send and,
+   * with a customer KMS key from this stack, the key's policy lets EventBridge encrypt.
    */
   addEventRule(id: string, options: QueueEventRuleOptions): events.Rule {
-    if (this.fifo && options.messageGroupId === undefined) throw new Error(`${this.node.path}: una cola FIFO necesita \`messageGroupId\` en la regla ${id}.`);
+    if (this.fifo && options.messageGroupId === undefined) throw new Error(messages(this).fifoGroup(this.node.path, id));
     this.warnImportedKey();
     const rule = new events.Rule(this, id, {
       eventBus: options.eventBus,
-      description: options.description ?? `Eventos hacia ${this.node.path}`,
+      description: options.description ?? `Events to ${this.node.path}`,
       eventPattern: options.eventPattern,
       targets: [new targets.SqsQueue(this.queue, { deadLetterQueue: options.deadLetterQueue, messageGroupId: options.messageGroupId })],
     });
@@ -171,16 +189,15 @@ export class QueueConsumer extends Construct implements IHasAlarms {
     return rule;
   }
 
-  /** Una clave importada no cambia su política: EventBridge necesita que deje cifrar a events.amazonaws.com. */
+  /** An imported key does not change its policy: EventBridge needs it to let events.amazonaws.com encrypt. */
   private warnImportedKey(): void {
     if (this.encryptionKey === undefined || this.importedKeyWarned || Resource.isOwnedResource(this.encryptionKey)) return;
     this.importedKeyWarned = true;
     Annotations.of(this).addWarningV2(
       '@eager-minds/cdk:eventBridgeKey',
-      'La clave KMS de la cola es importada: su política tiene que dejar a events.amazonaws.com usar kms:Decrypt y kms:GenerateDataKey.',
+      messages(this).importedKey,
     );
   }
-
 
   get alarms(): readonly cloudwatch.Alarm[] {
     return [...this.queueAlarms, ...this.consumer.alarms];

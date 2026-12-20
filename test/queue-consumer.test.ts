@@ -7,7 +7,7 @@ import { QueueConsumer } from '../src/index.js';
 import { actions, handlerEntry, testStack } from './helpers.js';
 
 describe('QueueConsumer', () => {
-  it('crea la cola cifrada con su DLQ y la Lambda con respuesta parcial por lotes', () => {
+  it('creates the encrypted queue with its DLQ and the function with partial batch responses', () => {
     const stack = testStack();
     new QueueConsumer(stack, 'Events', { consumer: { entry: handlerEntry, timeout: Duration.seconds(20) }, maxReceiveCount: 3 });
     const template = Template.fromStack(stack);
@@ -25,7 +25,7 @@ describe('QueueConsumer', () => {
     template.hasResourceProperties('AWS::Lambda::EventSourceMapping', { BatchSize: 10, FunctionResponseTypes: ['ReportBatchItemFailures'] });
   });
 
-  it('crea las alarmas de la DLQ, de mensajes atascados y del consumidor', () => {
+  it('creates the DLQ, stuck messages and consumer alarms', () => {
     const stack = testStack();
     const consumer = new QueueConsumer(stack, 'Events', { consumer: { entry: handlerEntry } });
     const template = Template.fromStack(stack);
@@ -34,27 +34,27 @@ describe('QueueConsumer', () => {
     expect(consumer.alarms).toHaveLength(5);
   });
 
-  it('sin alarmas si se pide', () => {
+  it('no alarms if asked', () => {
     const stack = testStack();
     new QueueConsumer(stack, 'Events', { consumer: { entry: handlerEntry }, alarms: false });
     Template.fromStack(stack).resourceCountIs('AWS::CloudWatch::Alarm', 0);
   });
 
-  it('nombra la DLQ a partir de la cola, también en FIFO', () => {
+  it('names the DLQ after the queue, also in FIFO', () => {
     const stack = testStack();
-    new QueueConsumer(stack, 'Events', { consumer: { entry: handlerEntry }, queueName: 'pagos.fifo', fifo: true });
+    new QueueConsumer(stack, 'Events', { consumer: { entry: handlerEntry }, queueName: 'payments.fifo', fifo: true });
     const template = Template.fromStack(stack);
-    template.hasResourceProperties('AWS::SQS::Queue', { QueueName: 'pagos.fifo', FifoQueue: true });
-    template.hasResourceProperties('AWS::SQS::Queue', { QueueName: 'pagos-dlq.fifo', FifoQueue: true });
+    template.hasResourceProperties('AWS::SQS::Queue', { QueueName: 'payments.fifo', FifoQueue: true });
+    template.hasResourceProperties('AWS::SQS::Queue', { QueueName: 'payments-dlq.fifo', FifoQueue: true });
   });
 
-  it('lleva a la cola los eventos de una regla del bus default, con la política de la cola que se lo permite a esa regla', () => {
+  it('brings the events of a default bus rule to the queue, with the queue policy that allows that rule', () => {
     const stack = testStack();
     const consumer = new QueueConsumer(stack, 'CognitoCalls', {
       consumer: { entry: handlerEntry },
       eventRules: [
         {
-          description: 'Cambios de la persona en Cognito',
+          description: 'Changes of the person in Cognito',
           eventPattern: { source: ['aws.cognito-idp'], detailType: ['AWS API Call via CloudTrail'], detail: { eventName: ['ChangePassword'] } },
         },
       ],
@@ -79,7 +79,7 @@ describe('QueueConsumer', () => {
     });
   });
 
-  it('con una clave KMS propia, deja a EventBridge cifrar los mensajes', () => {
+  it('with a customer KMS key, lets EventBridge encrypt the messages', () => {
     const stack = testStack();
     const consumer = new QueueConsumer(stack, 'Events', { consumer: { entry: handlerEntry }, encryptionKey: new kms.Key(stack, 'Key') });
     consumer.addEventRule('A', { eventPattern: { source: ['aws.s3'] } });
@@ -91,29 +91,29 @@ describe('QueueConsumer', () => {
     Annotations.fromStack(stack).hasNoWarning('/Test/Events', Match.anyValue());
   });
 
-  it('avisa si la clave es importada y exige el grupo de mensajes en una cola FIFO', () => {
+  it('warns if the key is imported and requires the message group in a FIFO queue', () => {
     const stack = testStack();
     const key = kms.Key.fromKeyArn(stack, 'Imported', 'arn:aws:kms:eu-west-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab');
     new QueueConsumer(stack, 'Events', { consumer: { entry: handlerEntry }, encryptionKey: key, eventRules: [{ eventPattern: { source: ['aws.s3'] } }] });
     const fifo = new QueueConsumer(stack, 'Fifo', { consumer: { entry: handlerEntry }, fifo: true });
-    expect(() => fifo.addEventRule('Rule', { eventPattern: { source: ['aws.s3'] } })).toThrow(/necesita `messageGroupId`/);
+    expect(() => fifo.addEventRule('Rule', { eventPattern: { source: ['aws.s3'] } })).toThrow(/needs `messageGroupId`/);
     fifo.addEventRule('Grouped', { eventPattern: { source: ['aws.s3'] }, messageGroupId: 's3' });
     Annotations.fromStack(stack).hasWarning('/Test/Events', Match.stringLikeRegexp('events.amazonaws.com'));
     Template.fromStack(stack).hasResourceProperties('AWS::Events::Rule', { Targets: [Match.objectLike({ SqsParameters: { MessageGroupId: 's3' } })] });
   });
 
-  it('deja al consumidor leer parámetros SecureString, con su clave KMS solo a través de Parameter Store', () => {
+  it('lets the consumer read SecureString parameters, with its KMS key only through Parameter Store', () => {
     const stack = testStack();
     const key = new kms.Key(stack, 'ParamsKey');
-    const imported = ssm.StringParameter.fromSecureStringParameterAttributes(stack, 'Webhook', { parameterName: '/cobros/paddle/webhook-secret' });
+    const imported = ssm.StringParameter.fromSecureStringParameterAttributes(stack, 'Webhook', { parameterName: '/billing/paddle/webhook-secret' });
     new QueueConsumer(stack, 'Events', {
-      consumer: { entry: handlerEntry, secureParameters: [{ parameter: '/cobros/paddle/api-key', key }, { parameter: imported }] },
+      consumer: { entry: handlerEntry, secureParameters: [{ parameter: '/billing/paddle/api-key', key }, { parameter: imported }] },
     });
     const statements = Object.values(Template.fromStack(stack).findResources('AWS::IAM::Policy')).flatMap((policy) => policy.Properties.PolicyDocument.Statement);
     const read = statements.find((statement) => [statement.Action].flat().includes('ssm:GetParameter'));
     expect([read.Action].flat().sort()).toEqual(['ssm:GetParameter', 'ssm:GetParameters']);
-    expect(JSON.stringify(read.Resource)).toMatch(/:ssm:eu-west-1:123456789012:parameter\/cobros\/paddle\/api-key"/);
-    expect(JSON.stringify(read.Resource)).toMatch(/parameter\/cobros\/paddle\/webhook-secret"/);
+    expect(JSON.stringify(read.Resource)).toMatch(/:ssm:eu-west-1:123456789012:parameter\/billing\/paddle\/api-key"/);
+    expect(JSON.stringify(read.Resource)).toMatch(/parameter\/billing\/paddle\/webhook-secret"/);
     const decrypt = statements.find((statement) => [statement.Action].flat().includes('kms:Decrypt'));
     expect(decrypt.Condition).toEqual({ StringEquals: { 'kms:ViaService': 'ssm.eu-west-1.amazonaws.com' } });
     expect(JSON.stringify(decrypt.Resource)).toMatch(/ParamsKey/);

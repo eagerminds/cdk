@@ -7,96 +7,118 @@ import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import type * as ssm from 'aws-cdk-lib/aws-ssm';
 import { Construct } from 'constructs';
+import { catalog } from '../i18n/language.js';
 import { thresholdAlarm, type IHasAlarms } from '../monitoring/alarms.js';
 
-/** La extensión de AppConfig como capa de la Lambda. */
+const messages = catalog({
+  en: {
+    entryOrCode: (path: string) => `${path}: give \`entry\` (esbuild) or \`code\` (already built), one of the two.`,
+    provisionedAboveReserved: (path: string) => `${path}: the provisioned concurrency cannot exceed the reserved one.`,
+    noParameters: (path: string) => `${path}: give at least one parameter.`,
+    parameterName: (path: string, parameter: string) => `${path}: give the parameter's name, such as "/service/key": "${parameter}".`,
+    errorsAlarm: (path: string) => `Errors in ${path}`,
+    throttlesAlarm: (path: string) => `Throttled requests in ${path}`,
+    durationAlarm: (path: string) => `High p95 duration in ${path}`,
+  },
+  es: {
+    entryOrCode: (path: string) => `${path}: indica \`entry\` (esbuild) o \`code\` (ya construido), uno de los dos.`,
+    provisionedAboveReserved: (path: string) => `${path}: la concurrencia aprovisionada no puede pasar de la reservada.`,
+    noParameters: (path: string) => `${path}: indica al menos un parámetro.`,
+    parameterName: (path: string, parameter: string) => `${path}: indica el nombre del parámetro, como "/servicio/clave": "${parameter}".`,
+    errorsAlarm: (path: string) => `Errores en ${path}`,
+    throttlesAlarm: (path: string) => `Peticiones limitadas en ${path}`,
+    durationAlarm: (path: string) => `Duración p95 alta en ${path}`,
+  },
+});
+
+/** The AppConfig extension as a layer of the function. */
 export interface AppConfigExtensionOptions {
   /**
-   * ARN de la capa de la extensión para arm64 en la región, por ejemplo
-   * `arn:aws:lambda:eu-west-1:434848589818:layer:AWS-AppConfig-Extension-Arm64:<versión>`. AWS publica
-   * la versión vigente en la documentación de AppConfig.
+   * ARN of the extension layer for arm64 in the region, for example
+   * `arn:aws:lambda:eu-west-1:434848589818:layer:AWS-AppConfig-Extension-Arm64:<version>`. AWS
+   * publishes the current version in the AppConfig documentation.
    */
   readonly layerArn: string;
-  /** Cada cuánto consulta la extensión si hay una versión nueva. Por defecto, la de AWS (45 s). */
+  /** How often the extension checks for a new version. Default: AWS's (45 s). */
   readonly pollInterval?: Duration;
   /**
-   * Configuraciones que la extensión lee al arrancar, como
-   * `/applications/<app>/environments/<entorno>/configurations/<perfil>`.
+   * Configurations the extension reads on start, such as
+   * `/applications/<app>/environments/<environment>/configurations/<profile>`.
    */
   readonly prefetch?: readonly string[];
 }
 
-/** El recolector de OpenTelemetry (ADOT o Application Signals) como capa de la Lambda. */
+/** The OpenTelemetry collector (ADOT or Application Signals) as a layer of the function. */
 export interface OpenTelemetryOptions {
   /**
-   * ARN de la capa para Node.js en arm64, por ejemplo la de Application Signals
-   * (`arn:aws:lambda:eu-west-1:615299751070:layer:AWSOpenTelemetryDistroJs:<versión>`).
+   * ARN of the layer for Node.js on arm64, for example the Application Signals one
+   * (`arn:aws:lambda:eu-west-1:615299751070:layer:AWSOpenTelemetryDistroJs:<version>`).
    */
   readonly layerArn: string;
-  /** Añade la política de Application Signals al rol. Por defecto, sí. */
+  /** Adds the Application Signals policy to the role. Default: yes. */
   readonly applicationSignals?: boolean;
-  /** Variables de entorno de OpenTelemetry (`OTEL_*`). */
+  /** OpenTelemetry environment variables (`OTEL_*`). */
   readonly environment?: Readonly<Record<string, string>>;
 }
 
-/** Umbrales de las alarmas recomendadas de una Lambda. */
+/** Thresholds of a function's recommended alarms. */
 export interface FunctionAlarmOptions {
-  /** Errores en 5 minutos para que salte. Por defecto, 1. */
+  /** Errors in 5 minutes that trigger it. Default: 1. */
   readonly errors?: number;
-  /** Peticiones limitadas (throttles) en 5 minutos. Por defecto, 1. */
+  /** Throttled requests in 5 minutes. Default: 1. */
   readonly throttles?: number;
-  /** Duración p95 a partir de la que salta. Por defecto, el 80 % del tiempo máximo. */
+  /** p95 duration that triggers it. Default: 80 % of the timeout. */
   readonly durationP95?: Duration;
 }
 
 export type LogLevel = 'TRACE' | 'DEBUG' | 'INFO' | 'WARN' | 'ERROR' | 'FATAL';
 
-/** Un parámetro SecureString de Parameter Store que la Lambda lee (por ejemplo, la clave de un API externo). */
+/** A Parameter Store SecureString parameter the function reads (for example, an external API's key). */
 export interface SecureParameter {
-  /** Su nombre (`/orders/payments/api-key`) o el parámetro. */
+  /** Its name (`/orders/payments/api-key`) or the parameter. */
   readonly parameter: string | ssm.IParameter;
   /**
-   * La clave KMS con la que está cifrado. Por defecto, la de AWS (`aws/ssm`), cuya política ya deja
-   * descifrar a través de Parameter Store a quien puede leer el parámetro.
+   * The KMS key it is encrypted with. Default: AWS's (`aws/ssm`), whose policy already lets whoever
+   * can read the parameter decrypt through Parameter Store.
    */
   readonly key?: kms.IKey;
 }
 
-/** Cómo se construye una Lambda de Node.js: código, memoria, registros, capas y alarmas. */
+/** How a Node.js function is built: code, memory, logs, layers and alarms. */
 export interface NodeFunctionOptions {
-  /** Fichero de entrada (TypeScript o JavaScript), que empaqueta esbuild. */
+  /** Entry file (TypeScript or JavaScript), bundled with esbuild. */
   readonly entry?: string;
-  /** Función exportada que atiende las invocaciones. Por defecto, `handler`. */
+  /** Exported function that handles the invocations. Default: `handler`. */
   readonly handler?: string;
-  /** Código ya construido, en lugar de `entry`. Con él, `handler` es `fichero.función` (por defecto, `index.handler`). */
+  /** Already-built code, instead of `entry`. With it, `handler` is `file.function` (default: `index.handler`). */
   readonly code?: lambda.Code;
-  /** Opciones de esbuild, que se suman a las de por defecto (ESM, minificado, mapas de código). */
+  /** esbuild options, added to the default ones (ESM, minified, source maps). */
   readonly bundling?: nodejs.BundlingOptions;
   readonly description?: string;
-  /** Nombre de la función. Por defecto, uno generado: así se puede recrear el stack. */
+  /** Function name. Default: a generated one, so the stack can be recreated. */
   readonly functionName?: string;
-  /** Por defecto, 512 MB. */
+  /** Default: 512 MB. */
   readonly memorySize?: number;
-  /** Por defecto, 10 segundos. */
+  /** Default: 10 seconds. */
   readonly timeout?: Duration;
   readonly environment?: Readonly<Record<string, string>>;
-  /** Por defecto, un mes. */
+  /** Default: one month. */
   readonly logRetention?: logs.RetentionDays;
-  /** Nivel de los registros de la aplicación (`AWS_LAMBDA_LOG_LEVEL`). Por defecto, `INFO`. */
+  /** Level of the application logs (`AWS_LAMBDA_LOG_LEVEL`). Default: `INFO`. */
   readonly logLevel?: LogLevel;
-  /** Qué pasa con el grupo de registros al borrar la función. Por defecto, se conserva. */
+  /** What happens to the log group when the function is deleted. Default: it is kept. */
   readonly logRemovalPolicy?: RemovalPolicy;
-  /** Trazas de X-Ray. Por defecto, activas. */
+  /** X-Ray traces. Default: on. */
   readonly tracing?: boolean;
-  /** Concurrencia reservada. */
+  /** Reserved concurrency. */
   readonly reservedConcurrency?: number;
-  /** Concurrencia aprovisionada: crea el alias `live`, que es lo que se invoca. */
+  /** Provisioned concurrency: creates the `live` alias, which is what gets invoked. */
   readonly provisionedConcurrency?: number;
   readonly appConfig?: AppConfigExtensionOptions;
   readonly openTelemetry?: OpenTelemetryOptions;
-  /** Parámetros SecureString que puede leer, con su clave KMS ({@link NodeFunction.grantReadSecureParameters}). */
+  /** SecureString parameters it can read, with their KMS key ({@link NodeFunction.grantReadSecureParameters}). */
   readonly secureParameters?: readonly SecureParameter[];
-  /** Alarmas recomendadas: errores, peticiones limitadas y duración. Por defecto, se crean. */
+  /** Recommended alarms: errors, throttled requests and duration. Default: created. */
   readonly alarms?: boolean | FunctionAlarmOptions;
 }
 
@@ -105,9 +127,9 @@ export interface NodeFunctionProps extends NodeFunctionOptions {}
 const ESM_REQUIRE_SHIM = "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);";
 
 /**
- * Lambda de Node.js 26 en arm64, empaquetada con esbuild, con su propio rol (sin más permisos que
- * escribir en su grupo de registros), registros en JSON, trazas de X-Ray, capas opcionales de
- * AppConfig y OpenTelemetry, y sus alarmas recomendadas.
+ * A Node.js 26 function on arm64, bundled with esbuild, with its own role (with no permissions beyond
+ * writing to its log group), JSON logs, X-Ray traces, optional AppConfig and OpenTelemetry layers, and
+ * its recommended alarms.
  *
  * ```ts
  * const fn = new NodeFunction(this, 'Api', { entry: 'src/entry/lambda.ts', environment: { TABLE_NAME } });
@@ -118,18 +140,17 @@ export class NodeFunction extends Construct implements iam.IGrantable, IHasAlarm
   readonly function: lambda.Function;
   readonly role: iam.Role;
   readonly logGroup: logs.LogGroup;
-  /** El alias `live`, si hay concurrencia aprovisionada. */
+  /** The `live` alias, if there is provisioned concurrency. */
   readonly alias?: lambda.Alias;
   readonly alarms: cloudwatch.Alarm[] = [];
   readonly grantPrincipal: iam.IPrincipal;
 
   constructor(scope: Construct, id: string, props: NodeFunctionProps) {
     super(scope, id);
-    if ((props.entry === undefined) === (props.code === undefined)) {
-      throw new Error(`${this.node.path}: indica \`entry\` (esbuild) o \`code\` (ya construido), uno de los dos.`);
-    }
+    const text = messages(this);
+    if ((props.entry === undefined) === (props.code === undefined)) throw new Error(text.entryOrCode(this.node.path));
     if (props.reservedConcurrency !== undefined && props.provisionedConcurrency !== undefined && props.provisionedConcurrency > props.reservedConcurrency) {
-      throw new Error(`${this.node.path}: la concurrencia aprovisionada no puede pasar de la reservada.`);
+      throw new Error(text.provisionedAboveReserved(this.node.path));
     }
     const timeout = props.timeout ?? Duration.seconds(10);
 
@@ -139,7 +160,7 @@ export class NodeFunction extends Construct implements iam.IGrantable, IHasAlarm
     });
     this.role = new iam.Role(this, 'Role', {
       assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com'),
-      description: `Rol de ${this.node.path}`,
+      description: `Role of ${this.node.path}`,
     });
     this.logGroup.grantWrite(this.role);
     this.grantPrincipal = this.role;
@@ -219,24 +240,21 @@ export class NodeFunction extends Construct implements iam.IGrantable, IHasAlarm
       const options = typeof props.alarms === 'object' ? props.alarms : {};
       const period = Duration.minutes(5);
       this.alarms.push(
-        thresholdAlarm(this, 'ErrorsAlarm', this.function.metricErrors({ period }), `Errores en ${this.node.path}`, {
+        thresholdAlarm(this, 'ErrorsAlarm', this.function.metricErrors({ period }), text.errorsAlarm(this.node.path), {
           threshold: options.errors ?? 1,
         }),
-        thresholdAlarm(this, 'ThrottlesAlarm', this.function.metricThrottles({ period }), `Peticiones limitadas en ${this.node.path}`, {
+        thresholdAlarm(this, 'ThrottlesAlarm', this.function.metricThrottles({ period }), text.throttlesAlarm(this.node.path), {
           threshold: options.throttles ?? 1,
         }),
-        thresholdAlarm(
-          this,
-          'DurationAlarm',
-          this.function.metricDuration({ period, statistic: 'p95' }),
-          `Duración p95 alta en ${this.node.path}`,
-          { threshold: (options.durationP95 ?? Duration.millis(Math.floor(timeout.toMilliseconds() * 0.8))).toMilliseconds(), evaluationPeriods: 2 },
-        ),
+        thresholdAlarm(this, 'DurationAlarm', this.function.metricDuration({ period, statistic: 'p95' }), text.durationAlarm(this.node.path), {
+          threshold: (options.durationP95 ?? Duration.millis(Math.floor(timeout.toMilliseconds() * 0.8))).toMilliseconds(),
+          evaluationPeriods: 2,
+        }),
       );
     }
   }
 
-  /** Lo que se invoca: el alias `live` si hay concurrencia aprovisionada; si no, la función. */
+  /** What gets invoked: the `live` alias if there is provisioned concurrency; otherwise, the function. */
   get invocable(): lambda.IFunction {
     return this.alias ?? this.function;
   }
@@ -255,16 +273,17 @@ export class NodeFunction extends Construct implements iam.IGrantable, IHasAlarm
   }
 
   /**
-   * Permiso para leer parámetros SecureString (`ssm:GetParameter` y `ssm:GetParameters`, con
-   * descifrado) y, si están cifrados con una clave propia, para descifrar con ella solo a través de
-   * Parameter Store (`kms:Decrypt` con `kms:ViaService`).
+   * Permission to read SecureString parameters (`ssm:GetParameter` and `ssm:GetParameters`, with
+   * decryption) and, if they are encrypted with a customer key, to decrypt with it only through
+   * Parameter Store (`kms:Decrypt` with `kms:ViaService`).
    */
   grantReadSecureParameters(...parameters: SecureParameter[]): void {
-    if (parameters.length === 0) throw new Error(`${this.node.path}: indica al menos un parámetro.`);
+    const text = messages(this);
+    if (parameters.length === 0) throw new Error(text.noParameters(this.node.path));
     const stack = Stack.of(this);
     const arns = parameters.map(({ parameter }) => {
       if (typeof parameter !== 'string') return parameter.parameterArn;
-      if (parameter.length === 0 || parameter.startsWith('arn:')) throw new Error(`${this.node.path}: indica el nombre del parámetro, como "/servicio/clave": "${parameter}".`);
+      if (parameter.length === 0 || parameter.startsWith('arn:')) throw new Error(text.parameterName(this.node.path, parameter));
       return stack.formatArn({ service: 'ssm', resource: 'parameter', resourceName: parameter.replace(/^\//, '') });
     });
     this.role.addToPrincipalPolicy(new iam.PolicyStatement({ actions: ['ssm:GetParameter', 'ssm:GetParameters'], resources: arns }));

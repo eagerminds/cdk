@@ -9,7 +9,7 @@ import { fixture, handlerEntry } from './helpers.js';
 
 type Resources = Record<string, { Type: string; DeletionPolicy?: string; UpdateReplacePolicy?: string; DependsOn?: string[]; Properties?: Record<string, unknown> }>;
 
-/** Un entorno con todo lo que guarda datos, en un stack, y una web, un API y una función en otro. */
+/** An environment with everything that stores data, in one stack, and a website, an API and a function in another. */
 function environment(disposable: 'before' | 'after' | 'no'): { data: Template; web: Template } {
   const app = new App({ context: { 'aws:cdk:bundling-stacks': [] } });
   const stage = new Stage(app, 'dev', { env: { account: '123456789012', region: 'eu-west-1' } });
@@ -22,17 +22,17 @@ function environment(disposable: 'before' | 'after' | 'no'): { data: Template; w
   new AccountTrail(data, 'Trail');
   new SigningKey(data, 'Key', { alias: 'license-signing' });
   new LoginPool(data, 'Admins', { variant: 'admins', cognitoDomainPrefix: 'acme-admin' });
-  // Con la zona en otra cuenta, crea los registros con un recurso personalizado de CDK (AwsCustomResource).
+  // With the zone in another account, it creates the records with a CDK custom resource (AwsCustomResource).
   new MailIdentity(data, 'Mail', { domain: 'acme.com', zone: { hostedZoneId: 'ZACME', roleArn: 'arn:aws:iam::222222222222:role/mail-dns' }, dmarc: false });
 
   const web = new Stack(stage, 'Web');
-  // Uno que ya se vacía al borrarlo: no se le añade otra vez. En este stack, la Lambda que vacía los
-  // buckets existe desde el principio; en el de datos se crea al recorrer el árbol.
+  // One that is already emptied when deleted: it is not added again. In this stack, the function that empties the
+  // buckets exists from the start; in the data one it is created while walking the tree.
   new s3.Bucket(web, 'Raw', { removalPolicy: RemovalPolicy.DESTROY, autoDeleteObjects: true });
   new StaticSite(web, 'Site', { bucket: site, content: { directory: fixture('web') } });
   new HttpApi(web, 'Api');
   new NodeFunction(web, 'Worker', { entry: handlerEntry });
-  // Una función de CDK sin las piezas, con un rol propio que puede crear grupos de logs.
+  // A CDK function outside the constructs, with a role of its own that can create log groups.
   const role = new iam.Role(web, 'ScriptRole', {
     assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com'),
     managedPolicies: [iam.ManagedPolicy.fromAwsManagedPolicyName('service-role/AWSLambdaBasicExecutionRole')],
@@ -48,18 +48,18 @@ function resources(template: Template): Resources {
 }
 
 describe('makeDisposable', () => {
-  describe.each(['before', 'after'] as const)('llamado %s de crear las piezas', (when) => {
+  describe.each(['before', 'after'] as const)('called %s creating the constructs', (when) => {
     const { data, web } = environment(when);
 
-    it('borra todo con su stack, aunque una pieza diga que se conserva', () => {
+    it('deletes everything with its stack, even if a construct says it is kept', () => {
       for (const template of [data, web]) {
         const retained = Object.entries(resources(template)).filter(([, r]) => r.DeletionPolicy === 'Retain' || r.UpdateReplacePolicy === 'Retain');
         expect(retained.map(([id, r]) => `${id} (${r.Type})`)).toEqual([]);
       }
     });
 
-    it('vacía cada bucket antes de borrarlo, una sola vez', () => {
-      expect(Object.keys(data.findResources('AWS::S3::Bucket'))).toHaveLength(3); // el de la web, el de ficheros temporales y el del registro
+    it('empties each bucket before deleting it, only once', () => {
+      expect(Object.keys(data.findResources('AWS::S3::Bucket'))).toHaveLength(3); // the website's, the temporary files' and the trail's
       for (const template of [data, web]) {
         const buckets = Object.keys(template.findResources('AWS::S3::Bucket'));
         const emptied = Object.values(template.findResources('Custom::S3AutoDeleteObjects')).map((r) => JSON.stringify(r.Properties.BucketName));
@@ -67,13 +67,13 @@ describe('makeDisposable', () => {
       }
     });
 
-    it('quita la protección contra borrado de las tablas y de los grupos de usuarios, y borra las claves a los 7 días', () => {
+    it('removes the deletion protection of tables and user pools, and deletes keys after 7 days', () => {
       data.hasResourceProperties('AWS::DynamoDB::GlobalTable', { Replicas: [Match.objectLike({ DeletionProtectionEnabled: false })] });
       data.hasResourceProperties('AWS::Cognito::UserPool', { DeletionProtection: 'INACTIVE' });
       data.hasResourceProperties('AWS::KMS::Key', { PendingWindowInDays: 7 });
     });
 
-    it('lleva los logs de cada función a un grupo del stack que se borra después de ella y de su rol', () => {
+    it('sends the logs of each function to a stack group that is deleted after it and its role', () => {
       let canCreateGroups = 0;
       for (const template of [data, web]) {
         const all = resources(template);
@@ -81,32 +81,32 @@ describe('makeDisposable', () => {
         expect(functions.length).toBeGreaterThan(0);
         for (const [id, fn] of functions) {
           const logGroup = (fn.Properties?.LoggingConfig as { LogGroup?: { Ref?: string } } | undefined)?.LogGroup?.Ref;
-          expect(logGroup, `${id} no tiene un grupo de logs del stack`).toBeDefined();
+          expect(logGroup, `${id} has no stack log group`).toBeDefined();
           expect(all[logGroup!]).toMatchObject({ Type: 'AWS::Logs::LogGroup', DeletionPolicy: 'Delete' });
-          // Si su rol puede crear grupos de logs, se borra antes que el grupo: si no, Lambda lo volvería a crear.
+          // If its role can create log groups, it is deleted before the group: otherwise Lambda would create it again.
           const role = all[(fn.Properties?.Role as { 'Fn::GetAtt': [string, string] })['Fn::GetAtt'][0]]!;
           if (!JSON.stringify(role.Properties?.ManagedPolicyArns ?? []).includes('AWSLambdaBasicExecutionRole')) continue;
           canCreateGroups++;
-          expect(role.DependsOn, `el rol de ${id} no espera a su grupo de logs`).toContain(logGroup);
+          expect(role.DependsOn, `the role of ${id} does not wait for its log group`).toContain(logGroup);
         }
       }
-      // Las que vacían los buckets (una por stack), la que sube la web, la de MailIdentity y Script.
+      // Those that empty the buckets (one per stack), the one that uploads the website, MailIdentity's and Script.
       expect(canCreateGroups).toBe(5);
     });
   });
 
-  it('fuera de un ámbito desechable no cambia nada', () => {
+  it('outside a disposable scope it changes nothing', () => {
     const { data, web } = environment('no');
     data.hasResource('AWS::S3::Bucket', { DeletionPolicy: 'Retain' });
     data.resourceCountIs('Custom::S3AutoDeleteObjects', 0);
-    web.resourceCountIs('Custom::S3AutoDeleteObjects', 1); // solo el que ya se vaciaba
+    web.resourceCountIs('Custom::S3AutoDeleteObjects', 1); // only the one that was already emptied
     data.hasResourceProperties('AWS::DynamoDB::GlobalTable', { Replicas: [Match.objectLike({ DeletionProtectionEnabled: true })] });
     data.hasResourceProperties('AWS::Cognito::UserPool', { DeletionProtection: 'ACTIVE' });
     data.hasResourceProperties('AWS::KMS::Key', { PendingWindowInDays: 30 });
     web.hasResource('AWS::Logs::LogGroup', { DeletionPolicy: 'Retain' });
   });
 
-  it('se limita a su ámbito', () => {
+  it('stays within its scope', () => {
     const app = new App({ context: { 'aws:cdk:bundling-stacks': [] } });
     const env = { account: '123456789012', region: 'eu-west-1' };
     const dev = new Stage(app, 'dev', { env });

@@ -3,35 +3,49 @@ import * as cloudtrail from 'aws-cdk-lib/aws-cloudtrail';
 import type * as events from 'aws-cdk-lib/aws-events';
 import type * as kms from 'aws-cdk-lib/aws-kms';
 import * as s3 from 'aws-cdk-lib/aws-s3';
-import { Construct } from 'constructs';
+import { Construct, type IConstruct } from 'constructs';
+import { catalog, type Language } from '../i18n/language.js';
 
-/** `detail-type` de las llamadas a un servicio de AWS que CloudTrail lleva a EventBridge. */
+const messages = catalog({
+  en: {
+    service: (service: string) => `The service goes as in its eventSource, without ".amazonaws.com" (for example, "cognito-idp"): "${service}".`,
+    noEventNames: (service: string) => `Give at least one call (eventName) of ${service}.`,
+    retentionDays: (path: string, days: number) => `${path}: \`retentionDays\` must be an integer from 1, not ${days}.`,
+  },
+  es: {
+    service: (service: string) => `El servicio va como en su eventSource, sin ".amazonaws.com" (por ejemplo, "cognito-idp"): "${service}".`,
+    noEventNames: (service: string) => `Indica al menos una llamada (eventName) de ${service}.`,
+    retentionDays: (path: string, days: number) => `${path}: \`retentionDays\` tiene que ser un entero desde 1, no ${days}.`,
+  },
+});
+
+/** The `detail-type` of the calls to an AWS service that CloudTrail brings to EventBridge. */
 export const API_CALL_DETAIL_TYPE = 'AWS API Call via CloudTrail';
 
 export interface ApiCallPatternOptions {
-  /** El servicio de AWS como en su `eventSource`, sin `.amazonaws.com`: `cognito-idp`, `s3`, `kms`… */
+  /** The AWS service as in its `eventSource`, without `.amazonaws.com`: `cognito-idp`, `s3`, `kms`… */
   readonly service: string;
-  /** Las llamadas (`eventName`), por ejemplo `ChangePassword` o `VerifyUserAttribute`. */
+  /** The calls (`eventName`), for example `ChangePassword` or `VerifyUserAttribute`. */
   readonly eventNames: readonly string[];
-  /** Más filtros sobre `detail` (por ejemplo, sobre `requestParameters` o `errorCode`). */
+  /** More filters on `detail` (for example, on `requestParameters` or `errorCode`). */
   readonly detail?: Readonly<Record<string, unknown>>;
 }
 
 /**
- * El patrón de EventBridge de unas llamadas a un servicio de AWS que apunta CloudTrail, para la regla
- * que las lleva a la cola de un servicio ({@link QueueConsumer.addEventRule}). Llegan al bus `default`
- * de la cuenta y la región de la llamada si la cuenta tiene un registro ({@link AccountTrail} o el de la
- * organización).
+ * The EventBridge pattern of some calls to an AWS service that CloudTrail records, for the rule that
+ * brings them to a service's queue ({@link QueueConsumer.addEventRule}). They reach the `default` bus
+ * of the call's account and region if the account has a trail ({@link AccountTrail} or the
+ * organization's). Errors are in the language of `scope`.
  *
  * ```ts
- * cuentas.addEventRule('CognitoChanges', {
+ * accounts.addEventRule('CognitoChanges', {
  *   eventPattern: apiCallEventPattern({ service: 'cognito-idp', eventNames: ['ChangePassword', 'SetUserMFAPreference'] }),
  * });
  * ```
  */
-export function apiCallEventPattern(options: ApiCallPatternOptions): events.EventPattern {
-  if (!/^[a-z0-9-]+$/.test(options.service)) throw new Error(`El servicio va como en su eventSource, sin ".amazonaws.com" (por ejemplo, "cognito-idp"): "${options.service}".`);
-  if (options.eventNames.length === 0) throw new Error(`Indica al menos una llamada (eventName) de ${options.service}.`);
+export function apiCallEventPattern(options: ApiCallPatternOptions, scope?: IConstruct | Language): events.EventPattern {
+  if (!/^[a-z0-9-]+$/.test(options.service)) throw new Error(messages(scope).service(options.service));
+  if (options.eventNames.length === 0) throw new Error(messages(scope).noEventNames(options.service));
   return {
     source: [`aws.${options.service}`],
     detailType: [API_CALL_DETAIL_TYPE],
@@ -41,24 +55,24 @@ export function apiCallEventPattern(options: ApiCallPatternOptions): events.Even
 
 export interface AccountTrailProps {
   readonly trailName?: string;
-  /** Días que se guardan los registros en el bucket. Por defecto, 365. */
+  /** Days the logs are kept in the bucket. Default: 365. */
   readonly retentionDays?: number;
-  /** Clave KMS para cifrar los registros. Por defecto, el cifrado de S3 (SSE-S3). */
+  /** KMS key to encrypt the logs. Default: S3 encryption (SSE-S3). */
   readonly encryptionKey?: kms.IKey;
-  /** También las llamadas de solo lectura. Por defecto, solo las de escritura, que son las que llegan a EventBridge sin más. */
+  /** Also read-only calls. Default: only write calls, which are the ones that reach EventBridge on their own. */
   readonly readEvents?: boolean;
-  /** Por defecto, el bucket se conserva. */
+  /** Default: the bucket is kept. */
   readonly removalPolicy?: RemovalPolicy;
 }
 
 /**
- * Un registro (trail) de CloudTrail de la cuenta, para que las llamadas a los servicios de AWS lleguen
- * a EventBridge como «AWS API Call via CloudTrail»: eventos de administración de escritura,
- * multirregión, con los servicios globales y la validación de los ficheros, en un bucket privado,
- * cifrado y que borra los registros pasado un tiempo.
+ * A CloudTrail trail for the account, so calls to AWS services reach EventBridge as "AWS API Call via
+ * CloudTrail": write management events, multi-region, with global services and file validation, in a
+ * private, encrypted bucket that deletes the logs after a while.
  *
- * Solo hace falta si la cuenta no tiene ya un registro (por ejemplo, el de la organización): con uno,
- * los eventos ya llegan, y dos registros de lo mismo cuestan el doble. Va en el stack con estado.
+ * Only needed if the account does not already have a trail (for example, the organization's): with
+ * one, the events already arrive, and two trails of the same cost double. It goes in the stateful
+ * stack.
  *
  * ```ts
  * new AccountTrail(core, 'Trail');
@@ -71,7 +85,7 @@ export class AccountTrail extends Construct {
   constructor(scope: Construct, id: string, props: AccountTrailProps = {}) {
     super(scope, id);
     const retentionDays = props.retentionDays ?? 365;
-    if (!Number.isInteger(retentionDays) || retentionDays < 1) throw new Error(`${this.node.path}: \`retentionDays\` tiene que ser un entero desde 1, no ${retentionDays}.`);
+    if (!Number.isInteger(retentionDays) || retentionDays < 1) throw new Error(messages(this).retentionDays(this.node.path, retentionDays));
 
     this.bucket = new s3.Bucket(this, 'Bucket', {
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,

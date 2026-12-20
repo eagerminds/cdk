@@ -4,26 +4,48 @@ import { ArnFormat, Duration, Lazy, RemovalPolicy, Stack } from 'aws-cdk-lib';
 import * as appconfig from 'aws-cdk-lib/aws-appconfig';
 import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
 import * as iam from 'aws-cdk-lib/aws-iam';
-import { Construct } from 'constructs';
+import { Construct, type IConstruct } from 'constructs';
+import { catalog } from '../i18n/language.js';
 import { pascal } from '../internal/names.js';
 
-/** Despliegue gradual: crece por pasos y hornea al final, con marcha atrás si salta una alarma. */
+const messages = catalog({
+  en: {
+    growthFactor: (path: string) => `${path}: \`gradual.growthFactor\` goes from 1 to 100.`,
+    noEnvironments: (path: string) => `${path}: give at least one environment.`,
+    environmentExists: (path: string, name: string) => `${path}: the environment "${name}" already exists.`,
+    unknownEnvironment: (path: string, name: string) => `${path}: the environment "${name}" does not exist.`,
+    profileExists: (path: string, name: string) => `${path}: the profile "${name}" already exists.`,
+    unknownProfile: (path: string, name: string) => `${path}: the profile "${name}" does not exist.`,
+    invalidSchema: (schema: string, reason: string) => `The schema ${schema} is not valid JSON: ${reason}`,
+  },
+  es: {
+    growthFactor: (path: string) => `${path}: \`gradual.growthFactor\` va de 1 a 100.`,
+    noEnvironments: (path: string) => `${path}: indica al menos un entorno.`,
+    environmentExists: (path: string, name: string) => `${path}: el entorno "${name}" ya existe.`,
+    unknownEnvironment: (path: string, name: string) => `${path}: el entorno "${name}" no existe.`,
+    profileExists: (path: string, name: string) => `${path}: el perfil "${name}" ya existe.`,
+    unknownProfile: (path: string, name: string) => `${path}: el perfil "${name}" no existe.`,
+    invalidSchema: (schema: string, reason: string) => `El esquema ${schema} no es JSON válido: ${reason}`,
+  },
+});
+
+/** Gradual deployment: grows in steps and bakes at the end, rolling back if an alarm goes off. */
 export interface GradualDeploymentOptions {
-  /** Porcentaje de destinos que se añaden en cada paso. Por defecto, 20. */
+  /** Percentage of targets added in each step. Default: 20. */
   readonly growthFactor?: number;
-  /** Duración del despliegue. Por defecto, 10 minutos. */
+  /** Duration of the deployment. Default: 10 minutes. */
   readonly duration?: Duration;
-  /** Cuánto se vigilan las alarmas después de llegar al 100 %. Por defecto, 10 minutos. */
+  /** How long the alarms are watched after reaching 100 %. Default: 10 minutes. */
   readonly bakeTime?: Duration;
-  /** Por defecto, lineal. */
+  /** Default: linear. */
   readonly growthType?: 'LINEAR' | 'EXPONENTIAL';
 }
 
 export interface AppConfigEnvironmentOptions {
   readonly description?: string;
   /**
-   * Alarmas que revierten un despliegue si saltan, por ejemplo las de errores de las Lambdas que leen
-   * la configuración. Pueden ser el ARN de una alarma de otro stack.
+   * Alarms that roll a deployment back if they go off, for example the error alarms of the functions
+   * that read the configuration. They can be the ARN of an alarm in another stack.
    */
   readonly monitors?: readonly (cloudwatch.IAlarm | string)[];
 }
@@ -32,53 +54,53 @@ export type DeploymentStrategyKind = 'gradual' | 'immediate';
 
 export interface ConfigurationProfileOptions {
   readonly description?: string;
-  /** Tipo de perfil. Por defecto, configuración libre (`AWS.Freeform`). */
+  /** Profile type. Default: free-form configuration (`AWS.Freeform`). */
   readonly type?: 'freeform' | 'featureFlags';
-  /** Esquema JSON que valida cada versión: la ruta de un fichero o el esquema ya leído. */
+  /** JSON schema that validates each version: the path of a file or the already-read schema. */
   readonly schema?: string | Readonly<Record<string, unknown>>;
   /**
-   * Primera versión: la ruta de un fichero o el contenido (que se guarda como JSON). Se despliega al
-   * crear el perfil, para que la extensión de AppConfig tenga algo que leer desde el principio.
+   * First version: the path of a file or the content (stored as JSON). It is deployed when the profile
+   * is created, so the AppConfig extension has something to read from the start.
    *
-   * Si el perfil lo escribe una aplicación (ver {@link ConfigurationProfile.grantWrite}), no cambies
-   * el fichero después: una versión nueva desplegada por CDK pisaría lo que haya guardado.
+   * If an application writes the profile (see {@link ConfigurationProfile.grantWrite}), do not change
+   * the file afterwards: a new version deployed by CDK would overwrite what it saved.
    */
   readonly initialContent?: string | Readonly<Record<string, unknown>> | readonly unknown[];
-  /** Tipo MIME del contenido. Por defecto, por la extensión del fichero (JSON, YAML o texto). */
+  /** MIME type of the content. Default: by the file's extension (JSON, YAML or text). */
   readonly contentType?: string;
-  /** Estrategia con la que se despliegan sus versiones. Por defecto, `gradual`. */
+  /** Strategy its versions are deployed with. Default: `gradual`. */
   readonly strategy?: DeploymentStrategyKind;
-  /** Entornos en los que se despliega la primera versión. Por defecto, en todos. */
+  /** Environments the first version is deployed to. Default: all. */
   readonly deployTo?: readonly string[];
 }
 
 export interface AppConfigurationProps {
   readonly applicationName: string;
   readonly description?: string;
-  /** Entornos por nombre, con sus alarmas de marcha atrás. */
+  /** Environments by name, with their rollback alarms. */
   readonly environments: readonly string[] | Readonly<Record<string, AppConfigEnvironmentOptions>>;
-  /** Estrategia gradual. */
+  /** The gradual strategy. */
   readonly gradual?: GradualDeploymentOptions;
-  /** Perfiles por nombre. También se pueden añadir con {@link AppConfiguration.addProfile}. */
+  /** Profiles by name. They can also be added with {@link AppConfiguration.addProfile}. */
   readonly profiles?: Readonly<Record<string, ConfigurationProfileOptions>>;
 }
 
 interface EnvironmentEntry {
   readonly resource: appconfig.CfnEnvironment;
   readonly monitors: (cloudwatch.IAlarm | string)[];
-  /** Último despliegue de este constructo en el entorno: AppConfig admite uno a la vez por entorno. */
+  /** Last deployment of this construct in the environment: AppConfig allows one at a time per environment. */
   lastDeployment?: appconfig.CfnDeployment;
 }
 
 /**
- * Aplicación de AppConfig con sus entornos y perfiles alojados, cada uno con su validador JSON Schema.
- * Tiene dos estrategias: gradual (con marcha atrás automática si salta una alarma del entorno) e
- * inmediata (sin esperar ni hornear, para que un cambio llegue en segundos: las predefinidas de AWS
- * hornean al menos 10 minutos).
+ * An AppConfig application with its environments and hosted profiles, each with its JSON Schema
+ * validator. It has two strategies: gradual (with automatic rollback if an environment alarm goes off)
+ * and immediate (no waiting or baking, so a change arrives in seconds: AWS's predefined ones bake for
+ * at least 10 minutes).
  *
  * ```ts
  * const config = new AppConfiguration(this, 'Config', {
- *   applicationName: 'tienda',
+ *   applicationName: 'shop',
  *   environments: ['production'],
  *   profiles: {
  *     catalog: { schema: 'config/catalog.schema.json', initialContent: 'config/catalog.json' },
@@ -107,10 +129,10 @@ export class AppConfiguration extends Construct {
 
     const gradual = props.gradual ?? {};
     const growthFactor = gradual.growthFactor ?? 20;
-    if (growthFactor <= 0 || growthFactor > 100) throw new Error(`${this.node.path}: \`gradual.growthFactor\` va de 1 a 100.`);
+    if (growthFactor <= 0 || growthFactor > 100) throw new Error(messages(this).growthFactor(this.node.path));
     this.gradualStrategy = new appconfig.CfnDeploymentStrategy(this, 'GradualStrategy', {
       name: `${props.applicationName}-gradual`,
-      description: 'Despliegue gradual con marcha atrás automática',
+      description: 'Gradual deployment with automatic rollback',
       growthFactor,
       growthType: gradual.growthType ?? 'LINEAR',
       deploymentDurationInMinutes: (gradual.duration ?? Duration.minutes(10)).toMinutes(),
@@ -119,7 +141,7 @@ export class AppConfiguration extends Construct {
     });
     this.immediateStrategy = new appconfig.CfnDeploymentStrategy(this, 'ImmediateStrategy', {
       name: `${props.applicationName}-immediate`,
-      description: 'Despliegue inmediato: sin esperar ni hornear',
+      description: 'Immediate deployment: no waiting or baking',
       growthFactor: 100,
       growthType: 'LINEAR',
       deploymentDurationInMinutes: 0,
@@ -130,7 +152,7 @@ export class AppConfiguration extends Construct {
     const environments: [string, AppConfigEnvironmentOptions][] = Array.isArray(props.environments)
       ? (props.environments as readonly string[]).map((name) => [name, {}])
       : Object.entries(props.environments as Readonly<Record<string, AppConfigEnvironmentOptions>>);
-    if (environments.length === 0) throw new Error(`${this.node.path}: indica al menos un entorno.`);
+    if (environments.length === 0) throw new Error(messages(this).noEnvironments(this.node.path));
     for (const [name, options] of environments) this.addEnvironment(name, options);
     for (const [name, options] of Object.entries(props.profiles ?? {})) this.addProfile(name, options);
   }
@@ -144,7 +166,7 @@ export class AppConfiguration extends Construct {
   }
 
   addEnvironment(name: string, options: AppConfigEnvironmentOptions = {}): appconfig.CfnEnvironment {
-    if (this.environmentEntries.has(name)) throw new Error(`${this.node.path}: el entorno "${name}" ya existe.`);
+    if (this.environmentEntries.has(name)) throw new Error(messages(this).environmentExists(this.node.path, name));
     const monitors = [...(options.monitors ?? [])];
     const resource = new appconfig.CfnEnvironment(this, `Environment${pascal(name)}`, {
       applicationId: this.applicationId,
@@ -164,7 +186,7 @@ export class AppConfiguration extends Construct {
     return resource;
   }
 
-  /** Añade una alarma que revierte los despliegues graduales del entorno. */
+  /** Adds an alarm that rolls back the environment's gradual deployments. */
   addMonitor(environment: string, alarm: cloudwatch.IAlarm | string): void {
     this.entry(environment).monitors.push(alarm);
   }
@@ -178,7 +200,7 @@ export class AppConfiguration extends Construct {
   }
 
   addProfile(name: string, options: ConfigurationProfileOptions = {}): ConfigurationProfile {
-    if (this.profiles.has(name)) throw new Error(`${this.node.path}: el perfil "${name}" ya existe.`);
+    if (this.profiles.has(name)) throw new Error(messages(this).profileExists(this.node.path, name));
     const profile = new ConfigurationProfile(this, `Profile${pascal(name)}`, { configuration: this, name, ...options });
     this.profiles.set(name, profile);
     return profile;
@@ -186,7 +208,7 @@ export class AppConfiguration extends Construct {
 
   profile(name: string): ConfigurationProfile {
     const profile = this.profiles.get(name);
-    if (profile === undefined) throw new Error(`${this.node.path}: el perfil "${name}" no existe.`);
+    if (profile === undefined) throw new Error(messages(this).unknownProfile(this.node.path, name));
     return profile;
   }
 
@@ -194,7 +216,7 @@ export class AppConfiguration extends Construct {
     return kind === 'immediate' ? this.immediateStrategy : this.gradualStrategy;
   }
 
-  /** @internal Encadena los despliegues de un entorno para que no coincidan. */
+  /** @internal Chains an environment's deployments so they do not overlap. */
   _chainDeployment(environment: string, deployment: appconfig.CfnDeployment): void {
     const entry = this.entry(environment);
     if (entry.lastDeployment !== undefined) deployment.addResourceDependency(entry.lastDeployment);
@@ -203,14 +225,14 @@ export class AppConfiguration extends Construct {
 
   private entry(name: string): EnvironmentEntry {
     const entry = this.environmentEntries.get(name);
-    if (entry === undefined) throw new Error(`${this.node.path}: el entorno "${name}" no existe.`);
+    if (entry === undefined) throw new Error(messages(this).unknownEnvironment(this.node.path, name));
     return entry;
   }
 
   private roleForMonitors(): iam.Role {
     this.monitorRole ??= new iam.Role(this, 'MonitorRole', {
       assumedBy: new iam.ServicePrincipal('appconfig.amazonaws.com'),
-      description: `AppConfig lee las alarmas de ${this.applicationName} para revertir despliegues`,
+      description: `AppConfig reads the alarms of ${this.applicationName} to roll deployments back`,
       inlinePolicies: {
         alarms: new iam.PolicyDocument({
           statements: [new iam.PolicyStatement({ actions: ['cloudwatch:DescribeAlarms'], resources: ['*'] })],
@@ -227,13 +249,13 @@ export interface ConfigurationProfileProps extends ConfigurationProfileOptions {
 }
 
 export interface GrantWriteProfileOptions {
-  /** Entornos en los que puede desplegar. Por defecto, en todos. */
+  /** Environments it can deploy to. Default: all. */
   readonly environments?: readonly string[];
-  /** Estrategia con la que puede desplegar. Por defecto, la del perfil. */
+  /** Strategy it can deploy with. Default: the profile's. */
   readonly strategy?: DeploymentStrategyKind;
 }
 
-/** Un perfil alojado de AppConfig. Lo crea {@link AppConfiguration.addProfile}. */
+/** A hosted AppConfig profile. Created by {@link AppConfiguration.addProfile}. */
 export class ConfigurationProfile extends Construct {
   readonly resource: appconfig.CfnConfigurationProfile;
   readonly name: string;
@@ -253,7 +275,7 @@ export class ConfigurationProfile extends Construct {
       description: props.description,
       locationUri: 'hosted',
       type: props.type === 'featureFlags' ? 'AWS.AppConfig.FeatureFlags' : 'AWS.Freeform',
-      validators: props.schema === undefined ? undefined : [{ type: 'JSON_SCHEMA', content: schemaText(props.schema) }],
+      validators: props.schema === undefined ? undefined : [{ type: 'JSON_SCHEMA', content: schemaText(props.schema, this) }],
     });
 
     if (props.initialContent !== undefined) {
@@ -263,9 +285,9 @@ export class ConfigurationProfile extends Construct {
         configurationProfileId: this.profileId,
         content,
         contentType,
-        description: 'Primera versión, creada al desplegar la infraestructura',
+        description: 'First version, created when the infrastructure is deployed',
       });
-      // La aplicación puede borrar versiones antiguas: CloudFormation no debe intentarlo también.
+      // The application may delete old versions: CloudFormation must not try as well.
       this.initialVersion.applyRemovalPolicy(RemovalPolicy.RETAIN);
       for (const environment of props.deployTo ?? props.configuration.environmentNames) {
         const deployment = new appconfig.CfnDeployment(this, `Deployment${pascal(environment)}`, {
@@ -273,9 +295,9 @@ export class ConfigurationProfile extends Construct {
           environmentId: props.configuration.environmentId(environment),
           configurationProfileId: this.profileId,
           configurationVersion: this.initialVersion.ref,
-          // La primera versión no tiene nada a lo que volver: se despliega sin esperar.
+          // The first version has nothing to roll back to: it is deployed without waiting.
           deploymentStrategyId: props.configuration.immediateStrategy.ref,
-          description: 'Despliegue de la primera versión',
+          description: 'Deployment of the first version',
         });
         props.configuration._chainDeployment(environment, deployment);
       }
@@ -286,13 +308,13 @@ export class ConfigurationProfile extends Construct {
     return this.resource.ref;
   }
 
-  /** Ruta con la que la extensión de AppConfig lee el perfil en un entorno (`AWS_APPCONFIG_EXTENSION_PREFETCH_LIST`). */
+  /** Path the AppConfig extension reads the profile with in an environment (`AWS_APPCONFIG_EXTENSION_PREFETCH_LIST`). */
   extensionPath(environment: string): string {
     this.configuration.environment(environment);
     return `/applications/${this.configuration.applicationName}/environments/${environment}/configurations/${this.name}`;
   }
 
-  /** Permiso para leer el perfil (con la extensión o la API de datos) en los entornos indicados o en todos. */
+  /** Permission to read the profile (with the extension or the data API) in the given environments or in all. */
   grantRead(grantee: iam.IGrantable, environments?: readonly string[]): iam.Grant {
     return iam.Grant.addToPrincipal({
       grantee,
@@ -304,9 +326,9 @@ export class ConfigurationProfile extends Construct {
   }
 
   /**
-   * Permiso para escribir el perfil: crear, listar, leer y borrar sus versiones e iniciar su
-   * despliegue con una estrategia dada, y consultar los despliegues del entorno para esperar al que
-   * esté en curso.
+   * Permission to write the profile: create, list, read and delete its versions and start their
+   * deployment with a given strategy, and look up the environment's deployments to wait for the one in
+   * progress.
    */
   grantWrite(grantee: iam.IGrantable, options: GrantWriteProfileOptions = {}): void {
     const environments = (options.environments ?? this.configuration.environmentNames).map((name) => this.configuration.environmentId(name));
@@ -341,13 +363,13 @@ export class ConfigurationProfile extends Construct {
   }
 }
 
-function schemaText(schema: string | Readonly<Record<string, unknown>>): string {
+function schemaText(schema: string | Readonly<Record<string, unknown>>, scope: IConstruct): string {
   if (typeof schema !== 'string') return JSON.stringify(schema);
   const text = readFileSync(schema, 'utf8');
   try {
     JSON.parse(text);
   } catch (error) {
-    throw new Error(`El esquema ${schema} no es JSON válido: ${(error as Error).message}`);
+    throw new Error(messages(scope).invalidSchema(schema, (error as Error).message));
   }
   return text;
 }

@@ -14,7 +14,7 @@ function role(stack: ReturnType<typeof testStack>, id: string) {
 }
 
 describe('TemporaryFilesBucket', () => {
-  it('crea un bucket privado, cifrado, solo TLS, sin versiones, que borra exports/ a los 8 días y envía sus eventos a EventBridge', () => {
+  it('creates a private, encrypted, TLS-only, unversioned bucket that deletes exports/ after 8 days and sends its events to EventBridge', () => {
     const stack = testStack();
     new TemporaryFilesBucket(stack, 'Exports', { expirations: exports8 });
     const template = Template.fromStack(stack);
@@ -43,27 +43,27 @@ describe('TemporaryFilesBucket', () => {
         ]),
       },
     });
-    // EventBridge se activa en CloudFormation, sin la Lambda de recurso propio de la L2.
+    // EventBridge is turned on in CloudFormation, without the L2 custom resource function.
     template.resourceCountIs('Custom::S3BucketNotifications', 0);
     template.resourceCountIs('AWS::Lambda::Function', 0);
   });
 
-  it('da permiso de escribir en un prefijo o en un patrón de claves, de leer y de borrar con ListBucket en el prefijo', () => {
+  it('grants writing to a prefix or a key pattern, reading, and deleting with ListBucket on the prefix', () => {
     const stack = testStack();
     const bucket = new TemporaryFilesBucket(stack, 'Exports', { expirations: exports8 });
-    bucket.grantWrite(role(stack, 'Permisos'), 'exports/*/permisos.json');
-    bucket.grantWrite(role(stack, 'Cuentas'), 'exports/');
+    bucket.grantWrite(role(stack, 'Entitlements'), 'exports/*/entitlements.json');
+    bucket.grantWrite(role(stack, 'Accounts'), 'exports/');
     bucket.grantRead(role(stack, 'Reader'), 'exports/');
     bucket.grantDelete(role(stack, 'Cleaner'), 'exports/');
     const template = Template.fromStack(stack);
 
     const objects = (pattern: string) => ({ 'Fn::Join': ['', [{ 'Fn::GetAtt': [Match.stringLikeRegexp('^ExportsBucket'), 'Arn'] }, pattern]] });
     template.hasResourceProperties('AWS::IAM::Policy', {
-      Roles: [{ Ref: Match.stringLikeRegexp('^Permisos') }],
-      PolicyDocument: { Statement: [{ Effect: 'Allow', Action: actions('s3:PutObject', 's3:AbortMultipartUpload'), Resource: objects('/exports/*/permisos.json') }] },
+      Roles: [{ Ref: Match.stringLikeRegexp('^Entitlements') }],
+      PolicyDocument: { Statement: [{ Effect: 'Allow', Action: actions('s3:PutObject', 's3:AbortMultipartUpload'), Resource: objects('/exports/*/entitlements.json') }] },
     });
     template.hasResourceProperties('AWS::IAM::Policy', {
-      Roles: [{ Ref: Match.stringLikeRegexp('^Cuentas') }],
+      Roles: [{ Ref: Match.stringLikeRegexp('^Accounts') }],
       PolicyDocument: { Statement: [Match.objectLike({ Action: actions('s3:PutObject', 's3:AbortMultipartUpload'), Resource: objects('/exports/*') })] },
     });
     template.hasResourceProperties('AWS::IAM::Policy', {
@@ -85,7 +85,7 @@ describe('TemporaryFilesBucket', () => {
     });
   });
 
-  it('con un patrón que empieza por *, borrar lista todo el bucket (un listado sin prefijo no tiene s3:prefix)', () => {
+  it('with a pattern starting with *, deleting lists the whole bucket (a listing without a prefix has no s3:prefix)', () => {
     const stack = testStack();
     const bucket = new TemporaryFilesBucket(stack, 'Exports', { expirations: exports8 });
     bucket.grantDelete(role(stack, 'Cleaner'), '*/tmp.json');
@@ -94,7 +94,7 @@ describe('TemporaryFilesBucket', () => {
     });
   });
 
-  it('con una clave KMS propia, la usa con la clave de bucket y da sus permisos al escribir y al leer', () => {
+  it('with a customer KMS key, uses it with the bucket key and grants its permissions when writing and reading', () => {
     const stack = testStack();
     const key = new kms.Key(stack, 'Key');
     const bucket = new TemporaryFilesBucket(stack, 'Exports', { expirations: exports8, encryptionKey: key });
@@ -114,7 +114,7 @@ describe('TemporaryFilesBucket', () => {
     });
   });
 
-  it('avisa a la cola de un servicio de cada fichero creado, con la regla en el stack del servicio y sin referencia circular', () => {
+  it('notifies a service queue of every created file, with the rule in the service stack and no circular reference', () => {
     const app = new App({ context: { 'aws:cdk:bundling-stacks': [] } });
     const core = testStack({ app, id: 'Core' });
     const service = testStack({ app, id: 'Exportaciones' });
@@ -144,7 +144,7 @@ describe('TemporaryFilesBucket', () => {
     Template.fromStack(core).resourceCountIs('AWS::Events::Rule', 0);
   });
 
-  it('acepta cualquier cola, sin filtro y con su propia cola de errores de entrega', () => {
+  it('accepts any queue, without a filter and with its own delivery error queue', () => {
     const stack = testStack();
     const bucket = new TemporaryFilesBucket(stack, 'Exports', { expirations: [{ prefix: '', days: 1 }] });
     bucket.notifyObjectCreated(new sqs.Queue(stack, 'Queue'), { deadLetterQueue: new sqs.Queue(stack, 'Dlq') });
@@ -156,7 +156,7 @@ describe('TemporaryFilesBucket', () => {
     t.hasResourceProperties('AWS::S3::Bucket', { LifecycleConfiguration: { Rules: Match.arrayWith([Match.objectLike({ Id: 'expire-all-1d', ExpirationInDays: 1, Prefix: Match.absent() })]) } });
   });
 
-  it('el filtro de la clave trata el prefijo y el sufijo como texto literal', () => {
+  it('the key filter treats the prefix and the suffix as literal text', () => {
     const resolve = (filter: string[] | undefined) => testStack().resolve(filter);
     expect(resolve(keyFilter('exports/', undefined))).toEqual([{ prefix: 'exports/' }]);
     expect(resolve(keyFilter(undefined, '.json'))).toEqual([{ suffix: '.json' }]);
@@ -164,17 +164,17 @@ describe('TemporaryFilesBucket', () => {
     expect(keyFilter(undefined, undefined)).toBeUndefined();
   });
 
-  it('rechaza reglas que faltan, se repiten o no son válidas, y prefijos vacíos o con "/" al principio', () => {
-    expect(() => new TemporaryFilesBucket(testStack(), 'B', { expirations: [] })).toThrow(/al menos una regla/);
-    expect(() => new TemporaryFilesBucket(testStack(), 'B', { expirations: [{ prefix: 'exports/', days: 0 }] })).toThrow(/entero desde 1/);
-    expect(() => new TemporaryFilesBucket(testStack(), 'B', { expirations: [{ prefix: 'exports/', days: 1.5 }] })).toThrow(/entero desde 1/);
-    expect(() => new TemporaryFilesBucket(testStack(), 'B', { expirations: [...exports8, ...exports8] })).toThrow(/dos reglas/);
-    expect(() => new TemporaryFilesBucket(testStack(), 'B', { expirations: [{ prefix: '/exports/', days: 8 }] })).toThrow(/no empiezan por "\/"/);
+  it('rejects rules that are missing, repeated or invalid, and empty prefixes or prefixes starting with "/"', () => {
+    expect(() => new TemporaryFilesBucket(testStack(), 'B', { expirations: [] })).toThrow(/at least one rule/);
+    expect(() => new TemporaryFilesBucket(testStack(), 'B', { expirations: [{ prefix: 'exports/', days: 0 }] })).toThrow(/integer from 1/);
+    expect(() => new TemporaryFilesBucket(testStack(), 'B', { expirations: [{ prefix: 'exports/', days: 1.5 }] })).toThrow(/integer from 1/);
+    expect(() => new TemporaryFilesBucket(testStack(), 'B', { expirations: [...exports8, ...exports8] })).toThrow(/two rules/);
+    expect(() => new TemporaryFilesBucket(testStack(), 'B', { expirations: [{ prefix: '/exports/', days: 8 }] })).toThrow(/do not start with "\/"/);
     const stack = testStack();
     const bucket = new TemporaryFilesBucket(stack, 'B', { expirations: exports8 });
-    expect(() => bucket.grantWrite(role(stack, 'R'), '')).toThrow(/indica un prefijo/);
-    expect(() => bucket.grantRead(role(stack, 'S'), '/exports/')).toThrow(/no empiezan por "\/"/);
-    expect(() => bucket.notifyObjectCreated(new sqs.Queue(stack, 'Q'), { prefix: '' })).toThrow(/`prefix` no puede estar vacío/);
+    expect(() => bucket.grantWrite(role(stack, 'R'), '')).toThrow(/give a prefix/);
+    expect(() => bucket.grantRead(role(stack, 'S'), '/exports/')).toThrow(/do not start with "\/"/);
+    expect(() => bucket.notifyObjectCreated(new sqs.Queue(stack, 'Q'), { prefix: '' })).toThrow(/`prefix` cannot be empty/);
   });
 });
 

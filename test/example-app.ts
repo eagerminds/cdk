@@ -24,22 +24,22 @@ import {
 import { fixture, handlerEntry } from './helpers.js';
 
 /**
- * Una aplicación como la de un proyecto real, con todos los constructos repartidos en stacks: uno con
- * estado, uno por servicio y uno de webs. Sirve para comprobarlos juntos (referencias entre stacks,
- * reglas de cdk-nag) y no solo uno a uno.
+ * An application like a real project's, with every construct spread over stacks: a stateful one,
+ * one per service and one for websites. It checks them together (cross-stack references, cdk-nag
+ * rules) and not only one by one.
  */
 export function exampleApp(): { app: App; stacks: Stack[] } {
   const app = new App({ context: { 'aws:cdk:bundling-stacks': [] } });
   const env = { account: '123456789012', region: 'eu-west-1' };
   const core = new Stack(app, 'Core', { env });
-  const permisos = new Stack(app, 'Permisos', { env });
-  const cuentas = new Stack(app, 'Cuentas', { env });
+  const entitlements = new Stack(app, 'Entitlements', { env });
+  const accounts = new Stack(app, 'Accounts', { env });
   const web = new Stack(app, 'Web', { env });
 
-  // Con estado
+  // Stateful
   const zone = route53.HostedZone.fromHostedZoneAttributes(core, 'Zone', { hostedZoneId: 'Z1EXAMPLE', zoneName: 'example.com' });
   const certificate = acm.Certificate.fromCertificateArn(core, 'Certificate', 'arn:aws:acm:us-east-1:123456789012:certificate/1234abcd-12ab-34cd-56ef-1234567890ab');
-  const table = new Table(core, 'PermisosTable', { timeToLiveAttribute: 'expiresAt', stream: true });
+  const table = new Table(core, 'EntitlementsTable', { timeToLiveAttribute: 'expiresAt', stream: true });
   const api = new HttpApi(core, 'Api', { domain: { domainName: 'api.example.com', hostedZone: zone }, cors: { origins: ['https://account.example.com'] } });
   const bus = new events.EventBus(core, 'Bus', { eventBusName: 'platform' });
   const exports = new TemporaryFilesBucket(core, 'Exports', { expirations: [{ prefix: 'exports/', days: 8 }] });
@@ -61,7 +61,7 @@ export function exampleApp(): { app: App; stacks: Stack[] } {
     domain: { domainName: 'login.example.com', certificate, hostedZone: zone },
     email: { from: 'no-reply@example.com' },
     google: { clientId: 'google-id', clientSecret: SecretValue.secretsManager('google') },
-    triggers: { preSignUp: 'arn:aws:lambda:eu-west-1:123456789012:function:cuentas-pre-signup' },
+    triggers: { preSignUp: 'arn:aws:lambda:eu-west-1:123456789012:function:accounts-pre-signup' },
   });
   login.addApplicationsFromFile(fixture('acme.yaml'));
   login.addApplications({
@@ -73,27 +73,27 @@ export function exampleApp(): { app: App; stacks: Stack[] } {
     ],
   });
 
-  // Un servicio con su API, su bandeja de salida y sus suscripciones
-  const service = new ApiService(permisos, 'Api', {
+  // A service with its API, its outbox and its subscriptions
+  const service = new ApiService(entitlements, 'Api', {
     api,
     contract: fixture('openapi.yaml'),
-    tags: ['Permisos'],
+    tags: ['Entitlements'],
     entry: handlerEntry,
     environment: { TABLE_NAME: table.tableName, ...login.clientEnvironment() },
   });
   table.grantReadWrite(service, { protectedPrefixes: ['AUDIT#'] });
   signing.grantSign(service);
   config.profile('catalog').grantRead(service, ['production']);
-  const consumer = new QueueConsumer(permisos, 'Events', { consumer: { entry: handlerEntry, timeout: Duration.seconds(30) } });
-  new EventSubscriptions(permisos, 'Subscriptions', { bus, subscriptions: fixture('subscriptions.json'), application: 'permisos', queue: consumer });
-  const outbox = new Outbox(permisos, 'Outbox', { table, bus });
-  exports.grantWrite(consumer.consumer, 'exports/*/permisos.json');
-  new AlarmNotifications(permisos, 'Alarms', { emails: ['ops@example.com'] });
-  new ServiceDashboard(permisos, 'Dashboard', { title: 'Permisos', functions: [service], api, queues: [consumer], outboxes: [outbox] });
+  const consumer = new QueueConsumer(entitlements, 'Events', { consumer: { entry: handlerEntry, timeout: Duration.seconds(30) } });
+  new EventSubscriptions(entitlements, 'Subscriptions', { bus, subscriptions: fixture('subscriptions.json'), application: 'entitlements', queue: consumer });
+  const outbox = new Outbox(entitlements, 'Outbox', { table, bus });
+  exports.grantWrite(consumer.consumer, 'exports/*/entitlements.json');
+  new AlarmNotifications(entitlements, 'Alarms', { emails: ['ops@example.com'] });
+  new ServiceDashboard(entitlements, 'Dashboard', { title: 'Entitlements', functions: [service], api, queues: [consumer], outboxes: [outbox] });
 
-  // Otro servicio: avisos de correo, llamadas a Cognito y ficheros exportados
-  const notifications = new QueueConsumer(cuentas, 'MailEvents', {
-    consumer: { entry: handlerEntry, secureParameters: [{ parameter: '/cuentas/provider/api-key' }] },
+  // Another service: mail notifications, Cognito calls and exported files
+  const notifications = new QueueConsumer(accounts, 'MailEvents', {
+    consumer: { entry: handlerEntry, secureParameters: [{ parameter: '/accounts/provider/api-key' }] },
     eventRules: [{ eventPattern: apiCallEventPattern({ service: 'cognito-idp', eventNames: ['ChangePassword'] }) }],
   });
   mail.notifyFeedback(notifications);
@@ -112,5 +112,5 @@ export function exampleApp(): { app: App; stacks: Stack[] } {
     content: { directory: fixture('web'), config: { apiUrl: 'https://api.example.com/v1', clientId: login.application(null, 'account').clientId } },
   });
 
-  return { app, stacks: [core, permisos, cuentas, web] };
+  return { app, stacks: [core, entitlements, accounts, web] };
 }

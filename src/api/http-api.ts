@@ -7,34 +7,58 @@ import * as logs from 'aws-cdk-lib/aws-logs';
 import * as route53 from 'aws-cdk-lib/aws-route53';
 import * as targets from 'aws-cdk-lib/aws-route53-targets';
 import { Construct } from 'constructs';
+import { catalog } from '../i18n/language.js';
 import { thresholdAlarm, type IHasAlarms } from '../monitoring/alarms.js';
 
-/** Dominio propio del API. */
+const messages = catalog({
+  en: {
+    emptyOrigins: (path: string) => `${path}: \`cors.origins\` cannot be empty.`,
+    wildcard: (path: string) => `${path}: CORS with "*" is not allowed; list the origins one by one.`,
+    emptyOrigin: (path: string) => `${path}: a CORS origin cannot be empty.`,
+    noCertificate: (path: string) => `${path}: the custom domain needs \`certificate\`, or \`hostedZone\` to create one.`,
+    routeTaken: (routeKey: string, current: string, owner: string) => `The route "${routeKey}" is already handled by ${current}; ${owner} cannot add it.`,
+    unknownRoute: (path: string, routeKey: string) => `${path}: the route "${routeKey}" does not exist in the API.`,
+    serverErrorsAlarm: (path: string) => `5xx responses in ${path}`,
+    latencyAlarm: (path: string) => `High p95 latency in ${path}`,
+  },
+  es: {
+    emptyOrigins: (path: string) => `${path}: \`cors.origins\` no puede estar vacío.`,
+    wildcard: (path: string) => `${path}: CORS con "*" no se admite; da los orígenes uno a uno.`,
+    emptyOrigin: (path: string) => `${path}: un origen de CORS no puede estar vacío.`,
+    noCertificate: (path: string) => `${path}: el dominio propio necesita \`certificate\` o \`hostedZone\` para crear uno.`,
+    routeTaken: (routeKey: string, current: string, owner: string) => `La ruta "${routeKey}" ya la atiende ${current}; ${owner} no puede añadirla.`,
+    unknownRoute: (path: string, routeKey: string) => `${path}: la ruta "${routeKey}" no existe en el API.`,
+    serverErrorsAlarm: (path: string) => `Respuestas 5xx en ${path}`,
+    latencyAlarm: (path: string) => `Latencia p95 alta en ${path}`,
+  },
+});
+
+/** The API's custom domain. */
 export interface HttpApiDomainOptions {
-  /** Por ejemplo, `api.example.com`. */
+  /** For example, `api.example.com`. */
   readonly domainName: string;
-  /** Certificado regional (en la región del API). Si falta, se crea uno validado por DNS en `hostedZone`. */
+  /** Regional certificate (in the API's region). Without it, one validated by DNS in `hostedZone` is created. */
   readonly certificate?: acm.ICertificate;
-  /** Zona DNS en la que se crean el alias y, si hace falta, la validación del certificado. */
+  /** DNS zone where the alias and, if needed, the certificate validation are created. */
   readonly hostedZone?: route53.IHostedZone;
 }
 
 export interface HttpApiCorsOptions {
-  /** Orígenes admitidos, como `https://app.example.com`. */
+  /** Allowed origins, such as `https://app.example.com`. */
   readonly origins: readonly string[];
-  /** Cabeceras que puede enviar el navegador. Por defecto, `authorization` y `content-type`. */
+  /** Headers the browser may send. Default: `authorization` and `content-type`. */
   readonly allowHeaders?: readonly string[];
-  /** Cabeceras de la respuesta que puede leer el navegador. */
+  /** Response headers the browser may read. */
   readonly exposeHeaders?: readonly string[];
   readonly allowCredentials?: boolean;
-  /** Cuánto guarda el navegador la respuesta a la consulta previa. Por defecto, 1 hora. */
+  /** How long the browser keeps the preflight response. Default: 1 hour. */
   readonly maxAge?: Duration;
 }
 
 export interface HttpApiAlarmOptions {
-  /** Respuestas 5xx en 5 minutos para que salte. Por defecto, 5. */
+  /** 5xx responses in 5 minutes that trigger it. Default: 5. */
   readonly serverErrors?: number;
-  /** Latencia p95 de todo el API a partir de la que salta. Por defecto, sin alarma. */
+  /** p95 latency of the whole API that triggers it. Default: no alarm. */
   readonly latencyP95?: Duration;
 }
 
@@ -43,26 +67,26 @@ export interface HttpApiProps {
   readonly description?: string;
   readonly domain?: HttpApiDomainOptions;
   /**
-   * Prefijo de la versión en el dominio propio (el mapeo del API): con `v1`, `GET /me` se publica en
-   * `https://api.example.com/v1/me`. Por defecto, `v1`. Con `''`, sin prefijo.
+   * Version prefix on the custom domain (the API mapping): with `v1`, `GET /me` is published at
+   * `https://api.example.com/v1/me`. Default: `v1`. With `''`, no prefix.
    */
   readonly basePath?: string;
-  /** CORS. Por defecto, ninguno: el navegador solo puede llamar desde el mismo origen. */
+  /** CORS. Default: none, the browser can only call from the same origin. */
   readonly cors?: HttpApiCorsOptions;
-  /** Límites de peticiones de todo el API. Por defecto, 100 por segundo con ráfagas de 200. */
+  /** Request limits of the whole API. Default: 100 per second with bursts of 200. */
   readonly throttle?: { readonly rateLimit: number; readonly burstLimit: number };
-  /** Retención de los registros de acceso. Por defecto, un mes. */
+  /** Retention of the access logs. Default: one month. */
   readonly accessLogRetention?: logs.RetentionDays;
   /**
-   * Desactiva la dirección `execute-api` de AWS, para que solo se llegue por el dominio propio. Por
-   * defecto, se desactiva si hay dominio propio.
+   * Disables AWS's `execute-api` address, so the API is only reachable through the custom domain.
+   * Default: disabled when there is a custom domain.
    */
   readonly disableExecuteApiEndpoint?: boolean;
-  /** Alarmas recomendadas: respuestas 5xx y, si se pide, latencia. Por defecto, se crean. */
+  /** Recommended alarms: 5xx responses and, if asked, latency. Default: created. */
   readonly alarms?: boolean | HttpApiAlarmOptions;
 }
 
-/** Registro de acceso en JSON. `status` y `responseLatency` son números, para poder sacar métricas. */
+/** JSON access log. `status` and `responseLatency` are numbers, so metrics can be extracted. */
 const ACCESS_LOG_FORMAT = JSON.stringify({
   requestId: '$context.requestId',
   apiId: '$context.apiId',
@@ -81,14 +105,13 @@ const ACCESS_LOG_FORMAT = JSON.stringify({
   error: '$context.error.message',
 }).replace('"$context.status"', '$context.status').replace('"$context.responseLatency"', '$context.responseLatency');
 
-/** Espacio de nombres de las métricas de latencia por ruta, sacadas de los registros de acceso. */
+/** Namespace of the per-route latency metrics, extracted from the access logs. */
 export const ROUTE_METRICS_NAMESPACE = 'HttpApi/Routes';
 
 /**
- * HTTP API de API Gateway que comparten varios servicios: dominio propio y certificado, mapeo de la
- * versión (`/v1`), CORS, límites de peticiones y registros de acceso en JSON. Cada servicio
- * ({@link ApiService}) le añade sus rutas desde el contrato, y el API impide que dos servicios
- * atiendan la misma ruta.
+ * An API Gateway HTTP API shared by several services: custom domain and certificate, version mapping
+ * (`/v1`), CORS, request limits and JSON access logs. Every service ({@link ApiService}) adds its
+ * routes from the contract, and the API prevents two services from handling the same route.
  *
  * ```ts
  * const api = new HttpApi(this, 'Api', {
@@ -104,7 +127,7 @@ export class HttpApi extends Construct implements IHasAlarms {
   readonly domainName?: apigwv2.DomainName;
   readonly certificate?: acm.ICertificate;
   readonly basePath: string;
-  /** El dominio propio, si lo hay. */
+  /** The custom domain, if any. */
   readonly customDomainName?: string;
   readonly alarms: cloudwatch.Alarm[] = [];
   private readonly routeOwners = new Map<string, string>();
@@ -112,11 +135,12 @@ export class HttpApi extends Construct implements IHasAlarms {
 
   constructor(scope: Construct, id: string, props: HttpApiProps = {}) {
     super(scope, id);
+    const text = messages(this);
     this.basePath = (props.basePath ?? 'v1').replace(/^\/+|\/+$/g, '');
 
     const cors = props.cors;
-    if (cors !== undefined && cors.origins.length === 0) throw new Error(`${this.node.path}: \`cors.origins\` no puede estar vacío.`);
-    if (cors?.origins.includes('*')) throw new Error(`${this.node.path}: CORS con "*" no se admite; da los orígenes uno a uno.`);
+    if (cors !== undefined && cors.origins.length === 0) throw new Error(text.emptyOrigins(this.node.path));
+    if (cors?.origins.includes('*')) throw new Error(text.wildcard(this.node.path));
 
     this.api = new apigwv2.HttpApi(this, 'Api', {
       apiName: props.apiName,
@@ -124,7 +148,7 @@ export class HttpApi extends Construct implements IHasAlarms {
       createDefaultStage: false,
       disableExecuteApiEndpoint: props.disableExecuteApiEndpoint ?? props.domain !== undefined,
     });
-    // CORS se calcula al generar, para incluir los orígenes que se añadan después (allowOrigins).
+    // CORS is computed on synthesis, to include the origins added later (allowOrigins).
     this.corsOrigins.push(...(cors?.origins ?? []));
     (this.api.node.defaultChild as apigwv2.CfnApi).corsConfiguration = Lazy.any({
       produce: () =>
@@ -164,9 +188,7 @@ export class HttpApi extends Construct implements IHasAlarms {
         (hostedZone === undefined
           ? undefined
           : new acm.Certificate(this, 'Certificate', { domainName, validation: acm.CertificateValidation.fromDns(hostedZone) }));
-      if (this.certificate === undefined) {
-        throw new Error(`${this.node.path}: el dominio propio necesita \`certificate\` o \`hostedZone\` para crear uno.`);
-      }
+      if (this.certificate === undefined) throw new Error(text.noCertificate(this.node.path));
       this.domainName = new apigwv2.DomainName(this, 'Domain', {
         domainName,
         certificate: this.certificate,
@@ -191,13 +213,13 @@ export class HttpApi extends Construct implements IHasAlarms {
       const options = typeof props.alarms === 'object' ? props.alarms : {};
       const period = Duration.minutes(5);
       this.alarms.push(
-        thresholdAlarm(this, 'ServerErrorsAlarm', this.metric('5xx', { period, statistic: 'Sum' }), `Respuestas 5xx en ${this.node.path}`, {
+        thresholdAlarm(this, 'ServerErrorsAlarm', this.metric('5xx', { period, statistic: 'Sum' }), text.serverErrorsAlarm(this.node.path), {
           threshold: options.serverErrors ?? 5,
         }),
       );
       if (options.latencyP95 !== undefined) {
         this.alarms.push(
-          thresholdAlarm(this, 'LatencyAlarm', this.metric('Latency', { period, statistic: 'p95' }), `Latencia p95 alta en ${this.node.path}`, {
+          thresholdAlarm(this, 'LatencyAlarm', this.metric('Latency', { period, statistic: 'p95' }), text.latencyAlarm(this.node.path), {
             threshold: options.latencyP95.toMilliseconds(),
             evaluationPeriods: 2,
           }),
@@ -210,30 +232,31 @@ export class HttpApi extends Construct implements IHasAlarms {
     return this.api.apiId;
   }
 
-  /** La dirección pública: la del dominio propio con su prefijo, o la de `execute-api`. */
+  /** The public address: the custom domain with its prefix, or the `execute-api` one. */
   get url(): string {
     if (this.customDomainName !== undefined) return `https://${this.customDomainName}${this.basePath === '' ? '' : `/${this.basePath}`}`;
     return this.api.apiEndpoint;
   }
 
   /**
-   * Añade orígenes a CORS, por ejemplo el de una web del mismo stack (`site.url`), que se conoce
-   * después de crear el API. Un origen de otro stack haría que el del API dependa de ese.
+   * Adds origins to CORS, for example that of a website in the same stack (`site.url`), known only
+   * after the API is created. An origin from another stack would make the API's stack depend on it.
    */
   allowOrigins(...origins: string[]): void {
+    const text = messages(this);
     for (const origin of origins) {
-      if (origin === '*') throw new Error(`${this.node.path}: CORS con "*" no se admite; da los orígenes uno a uno.`);
-      if (origin.trim() === '') throw new Error(`${this.node.path}: un origen de CORS no puede estar vacío.`);
+      if (origin === '*') throw new Error(text.wildcard(this.node.path));
+      if (origin.trim() === '') throw new Error(text.emptyOrigin(this.node.path));
     }
     this.corsOrigins.push(...origins);
   }
 
-  /** El origen, sin el prefijo (`https://api.example.com`): por ejemplo, para la CSP de una web. */
+  /** The origin, without the prefix (`https://api.example.com`): for example, for a website's CSP. */
   get origin(): string {
     return this.customDomainName === undefined ? this.api.apiEndpoint : `https://${this.customDomainName}`;
   }
 
-  /** Una métrica del API (`5xx`, `4xx`, `Count`, `Latency`, `IntegrationLatency`…) en su etapa. */
+  /** An API metric (`5xx`, `4xx`, `Count`, `Latency`, `IntegrationLatency`…) in its stage. */
   metric(metricName: string, options: cloudwatch.MetricOptions = {}): cloudwatch.Metric {
     return new cloudwatch.Metric({
       namespace: 'AWS/ApiGateway',
@@ -243,30 +266,25 @@ export class HttpApi extends Construct implements IHasAlarms {
     });
   }
 
-  /**
-   * Reserva una ruta para un servicio. Falla si ya la tiene otro: dos servicios no pueden atender la
-   * misma operación.
-   */
+  /** Reserves a route for a service. Fails if another one has it: two services cannot handle the same operation. */
   claimRoute(routeKey: string, owner: string): void {
     const current = this.routeOwners.get(routeKey);
-    if (current !== undefined && current !== owner) {
-      throw new Error(`La ruta "${routeKey}" ya la atiende ${current}; ${owner} no puede añadirla.`);
-    }
+    if (current !== undefined && current !== owner) throw new Error(messages(this).routeTaken(routeKey, current, owner));
     this.routeOwners.set(routeKey, owner);
   }
 
-  /** Las rutas reservadas, con el servicio que atiende cada una. */
+  /** The reserved routes, with the service that handles each one. */
   get routes(): ReadonlyMap<string, string> {
     return this.routeOwners;
   }
 
   /**
-   * Métrica de latencia de una ruta (milisegundos), sacada de los registros de acceso con un filtro
-   * de métricas: no hace falta activar las métricas detalladas del API, que se cobran por ruta.
-   * El filtro se crea en `scope` (por ejemplo, el stack del servicio).
+   * Latency metric of a route (milliseconds), extracted from the access logs with a metric filter:
+   * there is no need to turn on the API's detailed metrics, which are charged per route. The filter is
+   * created in `scope` (for example, the service's stack).
    */
   routeLatencyMetric(scope: Construct, id: string, routeKey: string, options: cloudwatch.MetricOptions = {}): cloudwatch.Metric {
-    if (!this.routeOwners.has(routeKey)) throw new Error(`${this.node.path}: la ruta "${routeKey}" no existe en el API.`);
+    if (!this.routeOwners.has(routeKey)) throw new Error(messages(this).unknownRoute(this.node.path, routeKey));
     const filter = new logs.MetricFilter(scope, id, {
       logGroup: this.accessLogGroup,
       filterPattern: logs.FilterPattern.stringValue('$.routeKey', '=', routeKey),

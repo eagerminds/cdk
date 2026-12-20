@@ -8,7 +8,7 @@ import { actions, fixture, testStack } from './helpers.js';
 function configuration() {
   const stack = testStack();
   const config = new AppConfiguration(stack, 'Config', {
-    applicationName: 'tienda',
+    applicationName: 'shop',
     environments: ['production'],
     profiles: {
       catalog: { schema: fixture('catalog.schema.json'), initialContent: fixture('catalog.json') },
@@ -19,10 +19,10 @@ function configuration() {
 }
 
 describe('AppConfiguration', () => {
-  it('crea la aplicación, el entorno y los perfiles alojados con su validador JSON Schema', () => {
+  it('creates the application, the environment and the hosted profiles with their JSON Schema validator', () => {
     const { stack } = configuration();
     const template = Template.fromStack(stack);
-    template.hasResourceProperties('AWS::AppConfig::Application', { Name: 'tienda' });
+    template.hasResourceProperties('AWS::AppConfig::Application', { Name: 'shop' });
     template.hasResourceProperties('AWS::AppConfig::Environment', { Name: 'production' });
     template.hasResourceProperties('AWS::AppConfig::ConfigurationProfile', {
       Name: 'catalog',
@@ -33,25 +33,25 @@ describe('AppConfiguration', () => {
     template.hasResourceProperties('AWS::AppConfig::ConfigurationProfile', { Name: 'campaigns', Validators: [{ Type: 'JSON_SCHEMA', Content: '{"type":"array"}' }] });
   });
 
-  it('tiene una estrategia gradual y otra inmediata que no espera ni hornea', () => {
+  it('has a gradual strategy and an immediate one that neither waits nor bakes', () => {
     const { stack } = configuration();
     const template = Template.fromStack(stack);
     template.hasResourceProperties('AWS::AppConfig::DeploymentStrategy', {
-      Name: 'tienda-immediate',
+      Name: 'shop-immediate',
       GrowthFactor: 100,
       DeploymentDurationInMinutes: 0,
       FinalBakeTimeInMinutes: 0,
       ReplicateTo: 'NONE',
     });
     template.hasResourceProperties('AWS::AppConfig::DeploymentStrategy', {
-      Name: 'tienda-gradual',
+      Name: 'shop-gradual',
       GrowthFactor: 20,
       DeploymentDurationInMinutes: 10,
       FinalBakeTimeInMinutes: 10,
     });
   });
 
-  it('crea y despliega la primera versión, que se conserva, y encadena los despliegues del entorno', () => {
+  it('creates and deploys the first version, which is kept, and chains the environment deployments', () => {
     const { stack } = configuration();
     const template = Template.fromStack(stack);
     template.hasResource('AWS::AppConfig::HostedConfigurationVersion', {
@@ -68,7 +68,7 @@ describe('AppConfiguration', () => {
     }
   });
 
-  it('revierte con las alarmas del entorno', () => {
+  it('rolls back with the environment alarms', () => {
     const stack = testStack();
     const alarm = new cloudwatch.Alarm(stack, 'Errors', {
       metric: new cloudwatch.Metric({ namespace: 'AWS/Lambda', metricName: 'Errors' }),
@@ -76,12 +76,12 @@ describe('AppConfiguration', () => {
       evaluationPeriods: 1,
     });
     const config = new AppConfiguration(stack, 'Config', { applicationName: 'app', environments: { production: { monitors: [alarm] } } });
-    config.addMonitor('production', 'arn:aws:cloudwatch:eu-west-1:123456789012:alarm:otra');
+    config.addMonitor('production', 'arn:aws:cloudwatch:eu-west-1:123456789012:alarm:other');
     const template = Template.fromStack(stack);
     template.hasResourceProperties('AWS::AppConfig::Environment', {
       Monitors: [
         { AlarmArn: { 'Fn::GetAtt': [Match.stringLikeRegexp('Errors'), 'Arn'] }, AlarmRoleArn: Match.anyValue() },
-        { AlarmArn: 'arn:aws:cloudwatch:eu-west-1:123456789012:alarm:otra', AlarmRoleArn: Match.anyValue() },
+        { AlarmArn: 'arn:aws:cloudwatch:eu-west-1:123456789012:alarm:other', AlarmRoleArn: Match.anyValue() },
       ],
     });
     template.hasResourceProperties('AWS::IAM::Role', {
@@ -89,7 +89,7 @@ describe('AppConfiguration', () => {
     });
   });
 
-  it('da permiso de lectura de un perfil', () => {
+  it('grants read access to a profile', () => {
     const { stack, config } = configuration();
     const role = new iam.Role(stack, 'Reader', { assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com') });
     config.profile('catalog').grantRead(role);
@@ -105,7 +105,7 @@ describe('AppConfiguration', () => {
     });
   });
 
-  it('da permiso de escritura de un perfil: versiones, despliegue con su estrategia y consulta de despliegues', () => {
+  it('grants write access to a profile: versions, deployment with its strategy and deployment lookups', () => {
     const { stack, config } = configuration();
     const role = new iam.Role(stack, 'Writer', { assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com') });
     config.profile('campaigns').grantWrite(role);
@@ -127,15 +127,15 @@ describe('AppConfiguration', () => {
     expect(JSON.stringify(deploy.Resource)).not.toContain('GradualStrategy');
   });
 
-  it('da la ruta de la extensión de AppConfig', () => {
+  it('gives the path of the AppConfig extension', () => {
     const { config } = configuration();
-    expect(config.profile('catalog').extensionPath('production')).toBe('/applications/tienda/environments/production/configurations/catalog');
+    expect(config.profile('catalog').extensionPath('production')).toBe('/applications/shop/environments/production/configurations/catalog');
   });
 
-  it('falla con entornos o perfiles que no existen', () => {
+  it('fails with environments or profiles that do not exist', () => {
     const { config } = configuration();
-    expect(() => config.profile('flags')).toThrow(/el perfil "flags" no existe/);
-    expect(() => config.profile('catalog').extensionPath('staging')).toThrow(/el entorno "staging" no existe/);
-    expect(() => config.addProfile('catalog')).toThrow(/ya existe/);
+    expect(() => config.profile('flags')).toThrow(/the profile "flags" does not exist/);
+    expect(() => config.profile('catalog').extensionPath('staging')).toThrow(/the environment "staging" does not exist/);
+    expect(() => config.addProfile('catalog')).toThrow(/already exists/);
   });
 });

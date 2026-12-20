@@ -5,27 +5,73 @@ import { Construct } from 'constructs';
 import { ApiService } from '../api/api-service.js';
 import type { HttpApi } from '../api/http-api.js';
 import type { Outbox } from '../events/outbox.js';
+import { catalog } from '../i18n/language.js';
 import { NodeFunction } from '../lambda/node-function.js';
 import { QueueConsumer } from '../messaging/queue-consumer.js';
 
+const messages = catalog({
+  en: {
+    traces: 'Traces',
+    serviceMap: 'Service map',
+    apiRequests: 'API requests',
+    requests: 'Requests',
+    apiErrors: 'API errors',
+    apiLatency: 'API latency',
+    invocations: 'Invocations',
+    errors: 'Errors',
+    durationP95: 'p95 duration',
+    throttles: 'Throttled requests',
+    queue: (id: string) => `Queue ${id}`,
+    pending: 'Pending',
+    failed: 'Failed',
+    age: (id: string) => `Age in ${id}`,
+    seconds: 'Seconds',
+    outbox: (id: string) => `Outbox ${id}`,
+    batches: 'Batches',
+    pipeFailures: 'Pipe failures',
+    publishFailures: 'Publishing failures',
+  },
+  es: {
+    traces: 'Trazas',
+    serviceMap: 'Mapa de servicios',
+    apiRequests: 'Peticiones al API',
+    requests: 'Peticiones',
+    apiErrors: 'Errores del API',
+    apiLatency: 'Latencia del API',
+    invocations: 'Llamadas',
+    errors: 'Errores',
+    durationP95: 'Duración p95',
+    throttles: 'Peticiones limitadas',
+    queue: (id: string) => `Cola ${id}`,
+    pending: 'Pendientes',
+    failed: 'Fallidos',
+    age: (id: string) => `Antigüedad en ${id}`,
+    seconds: 'Segundos',
+    outbox: (id: string) => `Bandeja de salida ${id}`,
+    batches: 'Lotes',
+    pipeFailures: 'Fallos del Pipe',
+    publishFailures: 'Fallos al publicar',
+  },
+});
+
 export interface ServiceDashboardProps {
-  /** Nombre del panel. Por defecto, uno generado. */
+  /** Dashboard name. Default: a generated one. */
   readonly dashboardName?: string;
-  /** Título que encabeza el panel, por ejemplo el nombre del servicio. */
+  /** Title at the top of the dashboard, for example the service's name. */
   readonly title: string;
-  /** Lambdas del servicio: las de sus API, consumidores y tareas. */
+  /** The service's functions: those of its APIs, consumers and tasks. */
   readonly functions?: readonly (NodeFunction | ApiService | lambda.IFunction)[];
-  /** El API compartido, para sus peticiones y errores. */
+  /** The shared API, for its requests and errors. */
   readonly api?: HttpApi;
   readonly queues?: readonly QueueConsumer[];
   readonly outboxes?: readonly Outbox[];
-  /** Periodo de las gráficas. Por defecto, 5 minutos. */
+  /** Period of the graphs. Default: 5 minutes. */
   readonly period?: Duration;
 }
 
 /**
- * Panel de un servicio: llamadas, errores y duración de sus Lambdas, peticiones del API, colas y
- * bandeja de salida, con un enlace a sus trazas.
+ * A service's dashboard: invocations, errors and duration of its functions, API requests, queues and
+ * outbox, with a link to its traces. Titles are in the language of the scope.
  */
 export class ServiceDashboard extends Construct {
   readonly dashboard: cloudwatch.Dashboard;
@@ -43,13 +89,14 @@ export class ServiceDashboard extends Construct {
       dashboardName: props.dashboardName,
       defaultInterval: Duration.hours(3),
     });
+    const text = messages(this);
     const region = Stack.of(this).region;
     this.dashboard.addWidgets(
       new cloudwatch.TextWidget({
         markdown: [
           `# ${props.title}`,
-          `[Trazas](https://${region}.console.aws.amazon.com/cloudwatch/home?region=${region}#xray:traces/query) · ` +
-            `[Mapa de servicios](https://${region}.console.aws.amazon.com/cloudwatch/home?region=${region}#xray:service-map/map) · ` +
+          `[${text.traces}](https://${region}.console.aws.amazon.com/cloudwatch/home?region=${region}#xray:traces/query) · ` +
+            `[${text.serviceMap}](https://${region}.console.aws.amazon.com/cloudwatch/home?region=${region}#xray:service-map/map) · ` +
             `[Application Signals](https://${region}.console.aws.amazon.com/cloudwatch/home?region=${region}#application-signals:services)`,
         ].join('\n\n'),
         width: 24,
@@ -60,12 +107,12 @@ export class ServiceDashboard extends Construct {
     if (props.api !== undefined) {
       const api = props.api;
       this.dashboard.addWidgets(
-        graph('Peticiones al API', [api.metric('Count', { period, statistic: 'Sum', label: 'Peticiones' })]),
-        graph('Errores del API', [
+        graph(text.apiRequests, [api.metric('Count', { period, statistic: 'Sum', label: text.requests })]),
+        graph(text.apiErrors, [
           api.metric('4xx', { period, statistic: 'Sum', label: '4xx' }),
           api.metric('5xx', { period, statistic: 'Sum', label: '5xx' }),
         ]),
-        graph('Latencia del API', [
+        graph(text.apiLatency, [
           api.metric('Latency', { period, statistic: 'p50', label: 'p50' }),
           api.metric('Latency', { period, statistic: 'p95', label: 'p95' }),
         ]),
@@ -74,30 +121,30 @@ export class ServiceDashboard extends Construct {
 
     if (allFunctions.length > 0) {
       this.dashboard.addWidgets(
-        graph('Llamadas', allFunctions.map((fn) => fn.metricInvocations({ period, label: label(fn) }))),
-        graph('Errores', allFunctions.map((fn) => fn.metricErrors({ period, label: label(fn) }))),
-        graph('Duración p95', allFunctions.map((fn) => fn.metricDuration({ period, statistic: 'p95', label: label(fn) }))),
-        graph('Peticiones limitadas', allFunctions.map((fn) => fn.metricThrottles({ period, label: label(fn) }))),
+        graph(text.invocations, allFunctions.map((fn) => fn.metricInvocations({ period, label: label(fn) }))),
+        graph(text.errors, allFunctions.map((fn) => fn.metricErrors({ period, label: label(fn) }))),
+        graph(text.durationP95, allFunctions.map((fn) => fn.metricDuration({ period, statistic: 'p95', label: label(fn) }))),
+        graph(text.throttles, allFunctions.map((fn) => fn.metricThrottles({ period, label: label(fn) }))),
       );
     }
 
     for (const queue of props.queues ?? []) {
       this.dashboard.addWidgets(
-        graph(`Cola ${queue.node.id}`, [
-          queue.queue.metricApproximateNumberOfMessagesVisible({ period, statistic: 'Maximum', label: 'Pendientes' }),
-          queue.deadLetterQueue.metricApproximateNumberOfMessagesVisible({ period, statistic: 'Maximum', label: 'Fallidos' }),
+        graph(text.queue(queue.node.id), [
+          queue.queue.metricApproximateNumberOfMessagesVisible({ period, statistic: 'Maximum', label: text.pending }),
+          queue.deadLetterQueue.metricApproximateNumberOfMessagesVisible({ period, statistic: 'Maximum', label: text.failed }),
         ]),
-        graph(`Antigüedad en ${queue.node.id}`, [queue.queue.metricApproximateAgeOfOldestMessage({ period, statistic: 'Maximum', label: 'Segundos' })]),
+        graph(text.age(queue.node.id), [queue.queue.metricApproximateAgeOfOldestMessage({ period, statistic: 'Maximum', label: text.seconds })]),
       );
     }
 
     for (const outbox of props.outboxes ?? []) {
       this.dashboard.addWidgets(
-        graph(`Bandeja de salida ${outbox.node.id}`, [
-          outbox.metricPipe('Invocations', { period, label: 'Lotes' }),
-          outbox.metricPipe('ExecutionFailed', { period, label: 'Fallos del Pipe' }),
-          outbox.publisher.metricFailed({ period, label: 'Fallos al publicar' }),
-          outbox.deadLetterQueue.metricApproximateNumberOfMessagesVisible({ period, statistic: 'Maximum', label: 'Fallidos' }),
+        graph(text.outbox(outbox.node.id), [
+          outbox.metricPipe('Invocations', { period, label: text.batches }),
+          outbox.metricPipe('ExecutionFailed', { period, label: text.pipeFailures }),
+          outbox.publisher.metricFailed({ period, label: text.publishFailures }),
+          outbox.deadLetterQueue.metricApproximateNumberOfMessagesVisible({ period, statistic: 'Maximum', label: text.failed }),
         ]),
       );
     }

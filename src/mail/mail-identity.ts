@@ -9,23 +9,51 @@ import * as subscriptions from 'aws-cdk-lib/aws-sns-subscriptions';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
 import * as cr from 'aws-cdk-lib/custom-resources';
 import { Construct } from 'constructs';
+import { catalog } from '../i18n/language.js';
 import { QueueConsumer } from '../messaging/queue-consumer.js';
 
-/** Zona de Route 53 de otra cuenta, a la que se llega con un rol de esa cuenta ({@link MailDnsRole}). */
+const messages = catalog({
+  en: {
+    listName: (path: string, name: string) => `${path}: the list name only accepts letters, digits, "_" and "-" (up to 64): "${name}".`,
+    noTopics: (path: string) => `${path}: the list needs at least one topic.`,
+    topicName: (path: string, name: string) => `${path}: the topic "${name}" only accepts letters, digits, "_" and "-" (up to 64).`,
+    duplicateTopic: (path: string, name: string) => `${path}: the topic "${name}" is repeated.`,
+    feedbackOrSet: (path: string) => `${path}: give \`feedback\` or \`configurationSet\`, not both.`,
+    queueOrBus: (path: string) => `${path}: \`feedback\` needs \`queue\` or \`bus\`, one of the two.`,
+    noEvents: (path: string) => `${path}: \`feedback.events\` needs at least one event.`,
+    noContactList: (path: string) => `${path}: it has no contact list (\`contactList\`).`,
+    notOnBus: (path: string) => `${path}: the sending events do not go to EventBridge; use \`feedback: { bus }\`.`,
+    account: (path: string, account: string) => `${path}: the account is not valid: "${account}".`,
+  },
+  es: {
+    listName: (path: string, name: string) => `${path}: el nombre de la lista solo admite letras, números, "_" y "-" (hasta 64): "${name}".`,
+    noTopics: (path: string) => `${path}: la lista necesita al menos un tema.`,
+    topicName: (path: string, name: string) => `${path}: el tema "${name}" solo admite letras, números, "_" y "-" (hasta 64).`,
+    duplicateTopic: (path: string, name: string) => `${path}: el tema "${name}" está repetido.`,
+    feedbackOrSet: (path: string) => `${path}: indica \`feedback\` o \`configurationSet\`, no los dos.`,
+    queueOrBus: (path: string) => `${path}: \`feedback\` necesita \`queue\` o \`bus\`, uno de los dos.`,
+    noEvents: (path: string) => `${path}: \`feedback.events\` necesita al menos un evento.`,
+    noContactList: (path: string) => `${path}: no tiene lista de contactos (\`contactList\`).`,
+    notOnBus: (path: string) => `${path}: los eventos de envío no van a EventBridge; usa \`feedback: { bus }\`.`,
+    account: (path: string, account: string) => `${path}: la cuenta no es válida: "${account}".`,
+  },
+});
+
+/** A Route 53 zone in another account, reached with a role of that account ({@link MailDnsRole}). */
 export interface CrossAccountZone {
   readonly hostedZoneId: string;
-  /** ARN del rol que solo puede tocar los registros de correo de la zona. */
+  /** ARN of the role that can only touch the zone's mail records. */
   readonly roleArn: string;
 }
 
 export interface DmarcOptions {
-  /** Qué hacer con el correo que no pasa DMARC. Por defecto, `quarantine`. */
+  /** What to do with mail that fails DMARC. Default: `quarantine`. */
   readonly policy?: 'none' | 'quarantine' | 'reject';
-  /** Dirección que recibe los informes agregados (`rua`). */
+  /** Address that receives the aggregate reports (`rua`). */
   readonly reportEmail?: string;
 }
 
-/** Eventos de envío que el conjunto de configuración manda por defecto: entregas, rebotes, quejas y bajas de las listas. */
+/** Sending events the configuration set sends by default: deliveries, bounces, complaints and list unsubscribes. */
 export const DEFAULT_MAIL_EVENTS: readonly ses.EmailSendingEvent[] = [
   ses.EmailSendingEvent.DELIVERY,
   ses.EmailSendingEvent.BOUNCE,
@@ -33,52 +61,53 @@ export const DEFAULT_MAIL_EVENTS: readonly ses.EmailSendingEvent[] = [
   ses.EmailSendingEvent.SUBSCRIPTION,
 ];
 
-/** Adónde van los eventos de envío (entregas, rebotes, quejas y bajas). */
+/** Where the sending events (deliveries, bounces, complaints and unsubscribes) go. */
 export interface MailFeedbackOptions {
-  /** Una cola: SES publica en un tema de SNS, que entrega en la cola sin envoltorio. */
+  /** A queue: SES publishes to an SNS topic, which delivers to the queue without an envelope. */
   readonly queue?: sqs.IQueue;
   /**
-   * El bus `default` de EventBridge (SES no admite otro), con {@link MailIdentity.notifyFeedback}
-   * para llevarlos a la cola de un servicio.
+   * EventBridge's `default` bus (SES supports no other), with {@link MailIdentity.notifyFeedback} to
+   * bring them to a service's queue.
    */
   readonly bus?: events.IEventBus;
-  /** Por defecto, {@link DEFAULT_MAIL_EVENTS}: entregas, rebotes, quejas y bajas de las listas. */
+  /** Default: {@link DEFAULT_MAIL_EVENTS}: deliveries, bounces, complaints and list unsubscribes. */
   readonly events?: readonly ses.EmailSendingEvent[];
 }
 
 export interface FeedbackRuleOptions {
-  /** Cola para los eventos que EventBridge no consigue entregar a la cola. */
+  /** Queue for the events EventBridge fails to deliver to the queue. */
   readonly deadLetterQueue?: sqs.IQueue;
 }
 
-/** Un tema de la lista de contactos: los contactos se apuntan o se dan de baja de cada uno. */
+/** A topic of the contact list: contacts subscribe to or unsubscribe from each one. */
 export interface MailTopic {
-  /** Nombre del tema, por ejemplo el producto (`acme`). */
+  /** Topic name, for example the product (`acme`). */
   readonly name: string;
-  /** El nombre que ve la persona en la página de bajas. */
+  /** The name the person sees on the unsubscribe page. */
   readonly displayName: string;
   readonly description?: string;
-  /** Si un contacto nuevo está apuntado. Por defecto, `OPT_OUT`: no lo está hasta que se apunta. */
+  /** Whether a new contact is subscribed. Default: `OPT_OUT`: not until they subscribe. */
   readonly defaultSubscription?: 'OPT_IN' | 'OPT_OUT';
 }
 
 export interface MailContactListProps {
-  /** Nombre de la lista. SES admite una por cuenta y región. */
+  /** List name. SES allows one per account and region. */
   readonly contactListName: string;
   readonly description?: string;
-  /** Un tema por producto, por ejemplo. */
+  /** One topic per product, for example. */
   readonly topics: readonly MailTopic[];
-  /** Por defecto, se conserva: guarda a quién no hay que escribir (las bajas). */
+  /** Default: kept, since it stores who must not be written to (the unsubscribes). */
   readonly removalPolicy?: RemovalPolicy;
 }
 
-/** Acciones para gestionar los contactos de la lista. */
+/** Actions to manage the list's contacts. */
 const MANAGE_CONTACT_ACTIONS = ['ses:GetContact', 'ses:CreateContact', 'ses:UpdateContact', 'ses:DeleteContact'];
 
 /**
- * La lista de contactos de SES (una por cuenta y región) con un tema por producto, sin apuntar por
- * defecto (`OPT_OUT`). SES gestiona las bajas: el enlace de baja de cada correo (`ListManagementOptions`)
- * apunta o da de baja al contacto del tema, y la baja llega como evento `SUBSCRIPTION`.
+ * The SES contact list (one per account and region) with one topic per product, unsubscribed by
+ * default (`OPT_OUT`). SES manages unsubscribes: each mail's unsubscribe link (`ListManagementOptions`)
+ * subscribes or unsubscribes the contact from the topic, and the unsubscribe arrives as a
+ * `SUBSCRIPTION` event.
  */
 export class MailContactList extends Construct {
   readonly contactList: ses.CfnContactList;
@@ -87,14 +116,13 @@ export class MailContactList extends Construct {
 
   constructor(scope: Construct, id: string, props: MailContactListProps) {
     super(scope, id);
-    if (!/^[A-Za-z0-9_-]{1,64}$/.test(props.contactListName)) {
-      throw new Error(`${this.node.path}: el nombre de la lista solo admite letras, números, "_" y "-" (hasta 64): "${props.contactListName}".`);
-    }
-    if (props.topics.length === 0) throw new Error(`${this.node.path}: la lista necesita al menos un tema.`);
+    const text = messages(this);
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(props.contactListName)) throw new Error(text.listName(this.node.path, props.contactListName));
+    if (props.topics.length === 0) throw new Error(text.noTopics(this.node.path));
     const seen = new Set<string>();
     for (const topic of props.topics) {
-      if (!/^[A-Za-z0-9_-]{1,64}$/.test(topic.name)) throw new Error(`${this.node.path}: el tema "${topic.name}" solo admite letras, números, "_" y "-" (hasta 64).`);
-      if (seen.has(topic.name)) throw new Error(`${this.node.path}: el tema "${topic.name}" está repetido.`);
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(topic.name)) throw new Error(text.topicName(this.node.path, topic.name));
+      if (seen.has(topic.name)) throw new Error(text.duplicateTopic(this.node.path, topic.name));
       seen.add(topic.name);
     }
     this.topics = [...props.topics];
@@ -116,26 +144,26 @@ export class MailContactList extends Construct {
     return Stack.of(this).formatArn({ service: 'ses', resource: 'contact-list', resourceName: this.contactListName });
   }
 
-  /** Permiso para gestionar los contactos de la lista: consultar, crear, cambiar sus temas y borrar. */
+  /** Permission to manage the list's contacts: look up, create, change their topics and delete. */
   grantManageContacts(grantee: iam.IGrantable): iam.Grant {
     return iam.Grant.addToPrincipal({ grantee, actions: MANAGE_CONTACT_ACTIONS, resourceArns: [this.contactListArn] });
   }
 }
 
 export interface MailIdentityProps {
-  /** Dominio desde el que se envía, por ejemplo `example.com`. */
+  /** Domain mail is sent from, for example `example.com`. */
   readonly domain: string;
-  /** Zona del dominio en esta cuenta, o en otra con {@link CrossAccountZone}. */
+  /** The domain's zone in this account, or in another with {@link CrossAccountZone}. */
   readonly zone: route53.IHostedZone | CrossAccountZone;
-  /** Subdominio del *MAIL FROM* (sobre del mensaje). Por defecto, `mail`. */
+  /** *MAIL FROM* subdomain (the message envelope). Default: `mail`. */
   readonly mailFromSubdomain?: string;
-  /** Registro DMARC. Por defecto, `p=quarantine`. Con `false`, no se crea (por ejemplo, si el dominio ya tiene uno). */
+  /** DMARC record. Default: `p=quarantine`. With `false`, it is not created (for example, if the domain already has one). */
   readonly dmarc?: DmarcOptions | false;
-  /** Conjunto de configuración que envía entregas, rebotes, quejas y bajas a una cola o al bus `default`. */
+  /** Configuration set that sends deliveries, bounces, complaints and unsubscribes to a queue or the `default` bus. */
   readonly feedback?: MailFeedbackOptions;
-  /** Conjunto de configuración ya creado, en lugar de `feedback`. */
+  /** An existing configuration set, instead of `feedback`. */
   readonly configurationSet?: ses.IConfigurationSet;
-  /** La lista de contactos, si la tiene esta identidad. Con varias identidades en la cuenta, usa {@link MailContactList} aparte. */
+  /** The contact list, if this identity has it. With several identities in the account, use a separate {@link MailContactList}. */
   readonly contactList?: MailContactListProps | MailContactList;
 }
 
@@ -146,11 +174,11 @@ interface MailRecord {
 }
 
 /**
- * Identidad de dominio de SES con DKIM, *MAIL FROM* y el registro DMARC. Los registros se crean en una
- * zona de Route 53 de esta cuenta o de otra (con un rol de esa cuenta que solo puede tocarlos). Con
- * `feedback`, un conjunto de configuración con supresión de rebotes y quejas envía las entregas, los
- * rebotes, las quejas y las bajas a una cola o al bus `default`; con `contactList`, la lista de
- * contactos con un tema por producto.
+ * An SES domain identity with DKIM, *MAIL FROM* and the DMARC record. The records are created in a
+ * Route 53 zone of this account or another (with a role of that account that can only touch them).
+ * With `feedback`, a configuration set with bounce and complaint suppression sends deliveries,
+ * bounces, complaints and unsubscribes to a queue or the `default` bus; with `contactList`, the
+ * contact list with one topic per product.
  *
  * ```ts
  * const mail = new MailIdentity(core, 'Mail', {
@@ -159,7 +187,7 @@ interface MailRecord {
  *   feedback: { bus: EventBus.fromEventBusName(core, 'Default', 'default') },
  *   contactList: { contactListName: 'example', topics: [{ name: 'acme', displayName: 'Acme' }] },
  * });
- * mail.notifyFeedback(notifications); // la regla, en el stack de la cola
+ * mail.notifyFeedback(notifications); // the rule, in the queue's stack
  * mail.grantSendEmail(sender);
  * mail.grantManageContacts(sender);
  * ```
@@ -169,9 +197,9 @@ export class MailIdentity extends Construct {
   readonly configurationSet?: ses.IConfigurationSet;
   readonly domain: string;
   readonly mailFromDomain: string;
-  /** El tema de SNS de los eventos de envío, si van a una cola. */
+  /** The SNS topic of the sending events, if they go to a queue. */
   readonly feedbackTopic?: sns.Topic;
-  /** El bus de los eventos de envío, si van a EventBridge. */
+  /** The bus of the sending events, if they go to EventBridge. */
   readonly feedbackBus?: events.IEventBus;
   readonly contactList?: MailContactList;
 
@@ -181,21 +209,20 @@ export class MailIdentity extends Construct {
     this.domain = domain;
     this.mailFromDomain = `${props.mailFromSubdomain ?? 'mail'}.${domain}`;
 
-    if (props.feedback !== undefined && props.configurationSet !== undefined) {
-      throw new Error(`${this.node.path}: indica \`feedback\` o \`configurationSet\`, no los dos.`);
-    }
+    const text = messages(this);
+    if (props.feedback !== undefined && props.configurationSet !== undefined) throw new Error(text.feedbackOrSet(this.node.path));
     if (props.feedback !== undefined) {
       const { queue, bus } = props.feedback;
-      if ((queue === undefined) === (bus === undefined)) throw new Error(`${this.node.path}: \`feedback\` necesita \`queue\` o \`bus\`, uno de los dos.`);
+      if ((queue === undefined) === (bus === undefined)) throw new Error(text.queueOrBus(this.node.path));
       const configurationSet = new ses.ConfigurationSet(this, 'ConfigurationSet', {
         reputationMetrics: true,
         suppressionReasons: ses.SuppressionReasons.BOUNCES_AND_COMPLAINTS,
       });
       const sendingEvents = props.feedback.events ?? DEFAULT_MAIL_EVENTS;
-      if (sendingEvents.length === 0) throw new Error(`${this.node.path}: \`feedback.events\` necesita al menos un evento.`);
+      if (sendingEvents.length === 0) throw new Error(text.noEvents(this.node.path));
       let destination: ses.EventDestination;
       if (queue !== undefined) {
-        this.feedbackTopic = new sns.Topic(this, 'FeedbackTopic', { displayName: `Eventos de envío de ${domain}`, enforceSSL: true });
+        this.feedbackTopic = new sns.Topic(this, 'FeedbackTopic', { displayName: `Sending events of ${domain}`, enforceSSL: true });
         this.feedbackTopic.addSubscription(new subscriptions.SqsSubscription(queue, { rawMessageDelivery: true }));
         destination = ses.EventDestination.snsTopic(this.feedbackTopic);
       } else {
@@ -244,8 +271,8 @@ export class MailIdentity extends Construct {
   }
 
   /**
-   * Permiso para enviar correo desde el dominio, con su conjunto de configuración y, si la tiene, con
-   * su lista de contactos (el enlace de baja de `ListManagementOptions`).
+   * Permission to send mail from the domain, with its configuration set and, if it has one, with its
+   * contact list (the unsubscribe link of `ListManagementOptions`).
    */
   grantSendEmail(grantee: iam.IGrantable): iam.Grant {
     const stack = Stack.of(this);
@@ -257,28 +284,26 @@ export class MailIdentity extends Construct {
     return iam.Grant.addToPrincipal({ grantee, actions: ['ses:SendEmail', 'ses:SendRawEmail'], resourceArns: resources });
   }
 
-  /** Permiso para gestionar los contactos de su lista (`GetContact`, `CreateContact`, `UpdateContact` y `DeleteContact`). */
+  /** Permission to manage its list's contacts (`GetContact`, `CreateContact`, `UpdateContact` and `DeleteContact`). */
   grantManageContacts(grantee: iam.IGrantable): iam.Grant {
-    if (this.contactList === undefined) throw new Error(`${this.node.path}: no tiene lista de contactos (\`contactList\`).`);
+    if (this.contactList === undefined) throw new Error(messages(this).noContactList(this.node.path));
     return this.contactList.grantManageContacts(grantee);
   }
 
   /**
-   * Lleva los eventos de envío del bus `default` a la cola de un servicio (por ejemplo, la de los
-   * avisos de SES del servicio de notificaciones). La regla se crea en el stack de la cola y filtra por el conjunto
-   * de configuración de la identidad. El mensaje es el evento de EventBridge: el de SES va en `detail`
-   * (`eventType`, `mail` y `bounce`, `complaint`, `delivery` o `subscription`).
+   * Brings the sending events from the `default` bus to a service's queue (for example, the one for
+   * the SES notifications of a notification service). The rule is created in the queue's stack and
+   * filters by the identity's configuration set. The message is the EventBridge event: the SES one is
+   * in `detail` (`eventType`, `mail` and `bounce`, `complaint`, `delivery` or `subscription`).
    */
   notifyFeedback(queue: sqs.IQueue | QueueConsumer, options: FeedbackRuleOptions = {}): events.Rule {
-    if (this.feedbackBus === undefined || this.configurationSet === undefined) {
-      throw new Error(`${this.node.path}: los eventos de envío no van a EventBridge; usa \`feedback: { bus }\`.`);
-    }
+    if (this.feedbackBus === undefined || this.configurationSet === undefined) throw new Error(messages(this).notOnBus(this.node.path));
     const scope: Construct = queue;
     const base = `MailFeedback${Names.uniqueId(this)}`;
     let id = base;
     for (let index = 2; scope.node.tryFindChild(id) !== undefined; index++) id = `${base}${index}`;
     return new events.Rule(scope, id, {
-      description: `Eventos de envío de ${this.domain}`,
+      description: `Sending events of ${this.domain}`,
       eventPattern: {
         source: ['aws.ses'],
         detail: { mail: { tags: { 'ses:configuration-set': [this.configurationSet.configurationSetName] } } },
@@ -306,7 +331,7 @@ export class MailIdentity extends Construct {
     const changes = (action: 'UPSERT' | 'DELETE') => ({
       HostedZoneId: zone.hostedZoneId,
       ChangeBatch: {
-        Comment: `Registros de correo de ${this.mailFromDomain}`,
+        Comment: `Mail records of ${this.mailFromDomain}`,
         Changes: records.map((record) => ({
           Action: action,
           ResourceRecordSet: { Name: record.name, Type: record.type, TTL: 3600, ResourceRecords: [{ Value: record.value }] },
@@ -332,33 +357,33 @@ export class MailIdentity extends Construct {
 }
 
 export interface MailDnsRoleProps {
-  /** La zona del dominio, en la cuenta de este stack. */
+  /** The domain's zone, in this stack's account. */
   readonly hostedZone: route53.IHostedZone;
-  /** Cuenta que envía el correo y crea los registros. */
+  /** The account that sends the mail and creates the records. */
   readonly trustedAccount: string;
-  /** Dominios cuyos registros de correo puede tocar. Por defecto, el de la zona. */
+  /** Domains whose mail records it can touch. Default: the zone's. */
   readonly domains?: readonly string[];
-  /** Subdominio del *MAIL FROM*. Por defecto, `mail`. */
+  /** *MAIL FROM* subdomain. Default: `mail`. */
   readonly mailFromSubdomain?: string;
   readonly roleName?: string;
 }
 
 /**
- * Rol para la cuenta del dominio: deja a otra cuenta crear los registros de correo (DKIM, *MAIL FROM*
- * y DMARC) en la zona, y nada más.
+ * A role for the domain's account: lets another account create the mail records (DKIM, *MAIL FROM* and
+ * DMARC) in the zone, and nothing else.
  */
 export class MailDnsRole extends Construct {
   readonly role: iam.Role;
 
   constructor(scope: Construct, id: string, props: MailDnsRoleProps) {
     super(scope, id);
-    if (!/^\d{12}$/.test(props.trustedAccount)) throw new Error(`${this.node.path}: la cuenta no es válida: "${props.trustedAccount}".`);
+    if (!/^\d{12}$/.test(props.trustedAccount)) throw new Error(messages(this).account(this.node.path, props.trustedAccount));
     const domains = (props.domains ?? [props.hostedZone.zoneName]).map((domain) => domain.replace(/\.$/, '').toLowerCase());
     const mailFrom = props.mailFromSubdomain ?? 'mail';
     this.role = new iam.Role(this, 'Role', {
       roleName: props.roleName,
       assumedBy: new iam.AccountPrincipal(props.trustedAccount),
-      description: `Registros de correo de ${domains.join(', ')}`,
+      description: `Mail records of ${domains.join(', ')}`,
     });
     this.role.addToPolicy(
       new iam.PolicyStatement({

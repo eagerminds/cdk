@@ -1,4 +1,4 @@
-/** `PascalCase` de un nombre con guiones, puntos o espacios (`acme-web` → `AcmeWeb`), para los identificadores de los constructos. */
+/** `PascalCase` of a name with hyphens, dots or spaces (`acme-web` → `AcmeWeb`), for construct ids. */
 export function pascal(name: string): string {
   return name
     .split(/[^A-Za-z0-9]+/)
@@ -7,7 +7,7 @@ export function pascal(name: string): string {
     .join('');
 }
 
-/** El texto con la primera letra en mayúscula. */
+/** The text with its first letter in uppercase. */
 export function upperFirst(text: string): string {
   return text.length === 0 ? text : text[0]!.toUpperCase() + text.slice(1);
 }
