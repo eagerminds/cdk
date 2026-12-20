@@ -3,7 +3,7 @@ cdk.out
 .cdk.staging
 *.tsbuildinfo
 .DS_Store
-# Lo que genera la CI de ci-cd
+# What the ci-cd pipeline generates
 coverage
 test-results
 .cicd

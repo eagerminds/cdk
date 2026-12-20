@@ -45,3 +45,6 @@ export * from './audit/account-trail.js';
 
 // Entornos de prueba que se borran enteros
 export * from './lifecycle/disposable.js';
+
+// Idioma de los mensajes
+export * from './i18n/language.js';

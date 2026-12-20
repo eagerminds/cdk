@@ -1,4 +1,4 @@
-# Comprueba cada cambio con la CI corporativa (eagerminds/ci-cd): los tests y `cdk synth`.
+# Checks every change with the corporate pipeline (eagerminds/ci-cd): the tests and `cdk synth`.
 name: ci-cd
 
 on:
