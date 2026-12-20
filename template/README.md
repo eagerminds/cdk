@@ -136,9 +136,13 @@ los de `dev`.
 npx cdk destroy "dev/*"
 ```
 
-Lo que guarda datos (el bucket de la web y, si las añades, las tablas) se conserva para no perderlo
-por error: bórralo después desde la consola de AWS si de verdad no lo quieres. Un entorno con
-`protect: true` no se deja borrar hasta que lo quites.
+Un entorno sin `protect` (como `dev`) es de prueba: se borra entero, también la web y los datos que
+guarde, sin dejar nada en la cuenta. Si tiene dominio, quedan dos grupos de logs pequeños de CDK (los
+de las funciones que comparten el certificado entre regiones): bórralos en CloudWatch si quieres.
+
+En uno con `protect: true` (como `prod`), lo que guarda datos (el bucket de la web y, si las añades,
+las tablas) se conserva para no perderlo por error, y su stack `base` no se deja borrar hasta que
+quites `protect`.
 
 ## Integración continua
 

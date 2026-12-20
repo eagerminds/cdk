@@ -24,7 +24,9 @@ guarda datos, que se conserva, y otros con lo que se puede volver a crear (funci
 web).
 
 **Entorno.** Una copia completa de la aplicación: `dev` para probar, `prod` para los usuarios. Lo
-habitual es una cuenta de AWS por entorno, para que un error en pruebas no afecte a producción.
+habitual es una cuenta de AWS por entorno, para que un error en pruebas no afecte a producción. Un
+entorno de prueba es *desechable*: se borra entero, datos incluidos. Uno con datos de verdad se
+protege para no perderlos por error.
 
 **Cuenta y región.** La cuenta de AWS (un número de 12 cifras) es donde se crean y se pagan los
 recursos. La región es el lugar del mundo donde están, por ejemplo `eu-west-1` (Irlanda).
@@ -45,6 +47,9 @@ para desplegar: un bucket donde subir el código y unos roles.
 
 **Ver los cambios (`cdk diff`).** Comparar lo que hay en AWS con lo que se desplegaría, sin cambiar
 nada.
+
+**Borrar (`cdk destroy`).** Borrar de AWS los stacks de un entorno. En uno desechable no queda nada;
+en uno protegido, lo que guarda datos se conserva.
 
 ## Los servicios de AWS que usan las piezas
 

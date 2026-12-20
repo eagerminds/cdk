@@ -16,4 +16,12 @@ describe.each(Object.keys(config.environments))('el entorno %s', (name) => {
     template.resourceCountIs('AWS::Lambda::Function', 2); // la del API y la que sube la web
     expect(template.findResources('AWS::SNS::Subscription')).not.toEqual({});
   });
+
+  const protect = config.environments[name]?.protect === true;
+  it(protect ? 'conserva los datos aunque se borre el entorno' : 'se borra entero, datos incluidos', () => {
+    const app = new App({ context: { 'aws:cdk:bundling-stacks': [] } });
+    const stage = createEnvironment(app, config, name);
+    const base = Template.fromStack(stage.node.findChild('Base') as Stack);
+    base.hasResource('AWS::S3::Bucket', { DeletionPolicy: protect ? 'Retain' : 'Delete' });
+  });
 });

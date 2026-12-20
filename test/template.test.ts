@@ -71,7 +71,15 @@ describe('init', () => {
       template.resourceCountIs('AWS::CloudFront::Distribution', 1);
       template.hasResourceProperties('AWS::ApiGatewayV2::Route', { RouteKey: 'GET /hello' });
       template.hasResourceProperties('AWS::SNS::Subscription', { Protocol: 'email', Endpoint: 'ops@example.com' });
-      expect((stage.node.findChild('Base') as Stack).terminationProtection).toBe(name === 'prod');
+      const base = stage.node.findChild('Base') as Stack;
+      expect(base.terminationProtection).toBe(name === 'prod');
+      // dev se borra entero; prod conserva los datos.
+      Template.fromStack(base).hasResource('AWS::S3::Bucket', { DeletionPolicy: name === 'prod' ? 'Retain' : 'Delete' });
+      Template.fromStack(base).resourceCountIs('Custom::S3AutoDeleteObjects', name === 'prod' ? 0 : 1);
+      const retained = [base, stage.node.findChild('App') as Stack].flatMap((stack) =>
+        Object.values(Template.fromStack(stack).toJSON().Resources as Record<string, { DeletionPolicy?: string }>).filter((r) => r.DeletionPolicy === 'Retain'),
+      );
+      expect(retained.length > 0).toBe(name === 'prod');
     }
   });
 

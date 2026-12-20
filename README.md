@@ -36,6 +36,7 @@ antes está en la [guía para empezar](docs/empezar.md).
 | Firmar licencias o tokens | `SigningKey` |
 | Enterarme cuando algo falla | `AlarmNotifications`, `ServiceDashboard` |
 | Un registro de lo que se hace en la cuenta | `AccountTrail` |
+| Un entorno de prueba que se borre entero, sin dejar nada | `makeDisposable` |
 
 ## Documentación
 

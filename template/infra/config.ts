@@ -14,7 +14,11 @@ export interface EnvironmentConfig {
   readonly account: string;
   /** Región de AWS, por ejemplo `eu-west-1`. */
   readonly region: string;
-  /** Impide borrar por error el stack con los datos. Por defecto, no. */
+  /**
+   * Para un entorno con datos de verdad: lo que guarda datos se conserva aunque se borre el entorno, y
+   * su stack `base` no se deja borrar. Sin `protect`, el entorno es de prueba y borrarlo lo borra
+   * entero, datos incluidos. Por defecto, no.
+   */
   readonly protect?: boolean;
   /** Dominio propio. Por defecto, las direcciones que da AWS. */
   readonly domain?: DomainConfig;

@@ -11,8 +11,8 @@ import { ApiService, HttpApi, Table } from '@eager-minds/cdk';
 ## Principios
 
 - **Sin estado en los constructos de código.** Las tablas, claves, buckets y grupos de usuarios van
-  en un stack aparte, con protección contra borrado y retención. Los stacks de código se pueden
-  recrear. Los constructos están pensados para que un stack de código apunte al de datos y nunca al
+  en un stack aparte, con protección contra borrado y retención (salvo en un entorno de prueba
+  marcado con [`makeDisposable`](#makedisposable)). Los stacks de código se pueden recrear. Los constructos están pensados para que un stack de código apunte al de datos y nunca al
   revés: no hay referencias circulares.
 - **Seguro por defecto.** Cifrado, mínimo privilegio, sin acceso público y registros activados. Para
   relajar algo hay que pedirlo explícitamente (por ejemplo, `deletionProtection: false`).
@@ -58,6 +58,7 @@ new AlarmNotifications(orders, 'Alarms', { emails: ['ops@example.com'] });
 | Webs estáticas y ficheros con CloudFront | [`SiteBucket`, `StaticSite`, `CloudFrontCertificate`](#sitebucket-staticsite-y-cloudfrontcertificate) |
 | Registro de las llamadas a AWS de la cuenta | [`AccountTrail`, `apiCallEventPattern`](#accounttrail-y-apicalleventpattern) |
 | Saber cuándo algo falla | [`AlarmNotifications`, `ServiceDashboard` y las alarmas de cada constructo](#alarmas-y-paneles) |
+| Entornos de prueba que se borran enteros | [`makeDisposable`](#makedisposable) |
 
 ### HttpApi y ApiService
 
@@ -135,7 +136,8 @@ PartiQL) los elementos cuya clave de partición empieza por el prefijo, con una 
 `dynamodb:LeadingKeys`. Puede añadirlos y leerlos. IAM no distingue un `PutItem` que añade de uno que
 sobrescribe: el servicio tiene que añadir con `attribute_not_exists(PK)`.
 
-En desarrollo se puede relajar: `deletionProtection: false`, `pointInTimeRecovery: false`,
+En un entorno de prueba, [`makeDisposable`](#makedisposable) borra la tabla con su stack. Una por una
+también se puede relajar: `deletionProtection: false`, `pointInTimeRecovery: false`,
 `removalPolicy: RemovalPolicy.DESTROY`.
 
 ### TemporaryFilesBucket
@@ -564,3 +566,29 @@ sus Lambdas, peticiones y latencia del API, colas y bandeja de salida, con enlac
 ```ts
 new ServiceDashboard(orders, 'Dashboard', { title: 'Pedidos', functions: [service], api, queues: [events], outboxes: [outbox] });
 ```
+
+### makeDisposable
+
+Hace desechable un entorno de prueba (un `Stage`, un stack o cualquier constructo): al borrarlo con
+`cdk destroy` se borra todo, también lo que guarda datos, sin dejar nada en la cuenta. Nunca en un
+entorno con datos de verdad.
+
+```ts
+const dev = new Stage(app, 'dev', { env });
+makeDisposable(dev);
+```
+
+- Todo se borra con su stack (`RemovalPolicy.DESTROY`), aunque una pieza diga que se conserva.
+- Los buckets se vacían antes de borrarlos, con todas sus versiones (el `autoDeleteObjects` de CDK).
+- Las tablas de DynamoDB y los grupos de usuarios de Cognito, sin protección contra borrado.
+- Las claves KMS se borran a los 7 días, el mínimo que admite KMS.
+- Las funciones Lambda sin grupo de logs propio (como la que vacía los buckets) escriben en uno del
+  stack, que se borra después de ellas. Si no, Lambda crea uno que nadie borra.
+
+Vale también para lo que el proyecto crea sin las piezas. Se aplica al generar las plantillas, así que
+da igual llamarlo antes o después de crear lo demás. Solo pueden quedar grupos de logs: los de las
+funciones que CDK crea al compartir valores entre regiones (`crossRegionReferences`, por ejemplo un
+certificado en us-east-1) y los de recursos personalizados (*custom resources*) del proyecto que tengan
+su propio grupo de logs.
+
+La plantilla de `init` lo usa en los entornos sin `protect`.

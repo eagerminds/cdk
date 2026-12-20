@@ -42,3 +42,6 @@ export * from './data/temporary-files-bucket.js';
 
 // Registro de llamadas a AWS
 export * from './audit/account-trail.js';
+
+// Entornos de prueba que se borran enteros
+export * from './lifecycle/disposable.js';

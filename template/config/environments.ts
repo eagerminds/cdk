@@ -14,6 +14,7 @@ export const config: ProjectConfig = {
 
   // Los entornos: uno para probar (dev) y otro para tus usuarios (prod). Puedes añadir más.
   environments: {
+    // Sin protect: un entorno de prueba, que se borra entero, datos incluidos.
     dev: {
       account: '111111111111', // la cuenta de AWS: 12 cifras
       region: 'eu-west-1', // dónde se crean los recursos (eu-west-1 es Irlanda)
@@ -21,7 +22,7 @@ export const config: ProjectConfig = {
     prod: {
       account: '222222222222',
       region: 'eu-west-1',
-      protect: true, // impide borrar por error lo que guarda datos
+      protect: true, // conserva los datos aunque se borre el entorno
       // Tu dominio (opcional). Necesita una zona de Route 53 en la misma cuenta.
       // domain: {
       //   hostedZoneId: 'Z0123456789ABCDEFGHIJ',

@@ -11,8 +11,8 @@ para empezar proyectos sin conocer AWS. Licencia Apache 2.0; se publica en npmjs
 ### Para empezar
 
 - `npx @eager-minds/cdk init <carpeta>` crea un proyecto con una web y un API de ejemplo, sus
-  entornos (pruebas y producción) en un solo fichero de configuración, pruebas, CI y una guía paso a
-  paso.
+  entornos en un solo fichero de configuración (el de pruebas se borra entero; el de producción
+  conserva los datos), pruebas, CI y una guía paso a paso.
 - Documentación para quien no conoce AWS: guía para empezar, glosario y referencia de las piezas.
 
 ### Piezas
@@ -40,6 +40,9 @@ para empezar proyectos sin conocer AWS. Licencia Apache 2.0; se publica en npmjs
 - **Vigilancia y auditoría:** `AlarmNotifications` (alarmas por correo), `ServiceDashboard` (panel
   por servicio), `AccountTrail` (CloudTrail de la cuenta) y `apiCallEventPattern` (las llamadas a
   AWS como eventos para una cola).
+- **Entornos de prueba:** `makeDisposable`. Todo lo de un entorno se borra con sus stacks: los
+  buckets se vacían, las tablas, los grupos de usuarios y las claves pierden su protección, y las
+  Lambdas de CDK escriben en grupos de logs que se borran con ellos.
 
 ### Calidad
 
